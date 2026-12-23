@@ -95,13 +95,18 @@ val LocalChrome = compositionLocalOf { 0.dp }
 @OptIn(ExperimentalSharedTransitionApi::class) private val LocalShared = staticCompositionLocalOf<SharedTransitionScope?> { null }
 private val LocalScreen = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
-/** A cover that flies from a list to the screen of its album and back. */
+/** A cover that flies from a list to the screen of its album and back. The one on the [page] lies on top and fades, so that its obi comes and goes softly over the solid one of the list. */
 @OptIn(ExperimentalSharedTransitionApi::class)
-fun Modifier.flying(key: String) = composed {
+fun Modifier.flying(key: String, page: Boolean = false) = composed {
   val shared = LocalShared.current ?: return@composed this
   val screen = LocalScreen.current ?: return@composed this
   if (key.startsWith(":")) return@composed this
-  with(shared) { this@composed.sharedElement(rememberSharedContentState(key), screen, boundsTransform = { _, _ -> tween(TURN) }) }
+  with(shared) {
+    this@composed.sharedBounds(
+      rememberSharedContentState(key), screen, if (page) fadeIn(tween(TURN)) else androidx.compose.animation.EnterTransition.None, if (page) fadeOut(tween(TURN)) else androidx.compose.animation.ExitTransition.None,
+      boundsTransform = { _, _ -> tween(TURN) }, zIndexInOverlay = if (page) 1f else 0f,
+    )
+  }
 }
 
 /** How long turning to another page takes, in ms */
