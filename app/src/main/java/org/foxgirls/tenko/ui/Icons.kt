@@ -22,6 +22,7 @@ object I {
   val check = L.lucide_ic_check
   val add = L.lucide_ic_plus
   val heart = L.lucide_ic_heart
+  val play = L.lucide_ic_play
   val shuffle = L.lucide_ic_shuffle
   val repeat = L.lucide_ic_repeat
   val repeatOne = L.lucide_ic_repeat_1

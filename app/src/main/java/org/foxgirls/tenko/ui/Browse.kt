@@ -226,17 +226,14 @@ fun LibraryScreen(first: String) {
   var tab by rememberSaveable { mutableStateOf(Shelfs.entries.find { it.name == first } ?: Shelfs.ALBUMS) }
   val n = library("counts") { counts() }.value ?: Library.Counts()
   Column(Modifier.fillMaxSize()) {
-    val wide = isWide()
     Title("Library") {
       val nav = LocalNav.current
-      LibrariesButton()
-      if (wide) {
-        IconButton(I.playback, "Play the whole library", enabled = n.songs > 0) { Actions.playLibrary(false) }
-        IconButton(I.shuffle, "Shuffle the whole library", enabled = n.songs > 0) { Actions.playLibrary(true) }
-      }
+      // The name of the library gives way to the title and the three buttons.
+      LibrariesButton((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 294).coerceIn(60, 150).dp)
+      IconButton(I.play, "Play the whole library", enabled = n.songs > 0) { Actions.playLibrary(false) }
+      IconButton(I.shuffle, "Shuffle the whole library", enabled = n.songs > 0) { Actions.playLibrary(true) }
       IconButton(I.radio, "Radio stations") { nav.open(RadioRoute) }
     }
-    if (!wide) PlayRow(n.songs > 0, Modifier.padding(top = 2.dp, bottom = 8.dp), all = true) { Actions.playLibrary(it) }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
       for (t in Shelfs.entries) Chip(t.label, t == tab, detail = when (t) { Shelfs.ALBUMS -> n.albums; Shelfs.ARTISTS -> n.artists; Shelfs.SONGS -> n.songs; Shelfs.GENRES -> n.genres; Shelfs.STARRED -> n.starred; Shelfs.DOWNLOADS -> n.downloads }.let { "$it" }) { tab = t }
     }
