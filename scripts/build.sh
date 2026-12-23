@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/build.sh release [abi]  -> app/build/outputs/apk/release/app-release.apk
+# scripts/build.sh release [abi]  -> app/build/outputs/apk/release/app-release-unsigned.apk (without a signature)
 # scripts/build.sh test           -> unit tests; the ones against a server need the container kissa-test
 set -euo pipefail
 cd "$(dirname "$0")/.."

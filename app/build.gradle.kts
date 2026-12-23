@@ -1,13 +1,8 @@
-import java.util.Properties
-
 plugins {
   id("com.android.application")
   id("org.jetbrains.kotlin.plugin.compose")
   id("org.jetbrains.kotlin.plugin.serialization")
 }
-
-val keyFile = rootProject.file("keys/signing.properties")
-val signing = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use(::load) }
 
 android {
   namespace = "org.foxgirls.tenko"
@@ -24,20 +19,11 @@ android {
     // -Pabi=x86_64 for the emulator
     ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a").split(",") }
   }
-  signingConfigs {
-    if (keyFile.exists()) create("release") {
-      storeFile = rootProject.file("keys/${signing["storeFile"]}")
-      storePassword = signing["password"] as String
-      keyAlias = signing["alias"] as String
-      keyPassword = signing["password"] as String
-    }
-  }
   buildTypes {
     release {
       isMinifyEnabled = !project.hasProperty("quick")
       isShrinkResources = !project.hasProperty("quick")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
     }
   }
   testBuildType = if (project.hasProperty("quick")) "release" else "debug"
