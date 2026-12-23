@@ -65,7 +65,7 @@ private fun Prose(text: String, modifier: Modifier = Modifier) {
 fun AlbumScreen(id: String, tag: String) {
   val nav = LocalNav.current
   val context = LocalContext.current
-  val album = library("album", id) { albums("a.id = ?", listOf(id)).firstOrNull() }.value
+  val album = library("album", id) { albums("a.id = ?", listOf(id), every = true).firstOrNull() }.value
   val songs = library("album songs", id) { albumSongs(id) }.value.orEmpty()
   val more by library("more by", album?.artistId, id) { album?.artistId?.let { albums("a.artistId = ? AND a.id <> ?", listOf(it, id), AlbumSort.YEAR) }.orEmpty() }
   val notes by remote("notes", id) { listOfNotNull(plain(albumNotes(id))) }
@@ -129,15 +129,17 @@ private fun AlbumSong(songs: List<Song>, i: Int, s: Song, album: Album, selectio
 @Composable
 fun ArtistScreen(id: String, tag: String) {
   val nav = LocalNav.current
-  val artist = library("artist", id) { artists("a.id = ?", listOf(id)).firstOrNull() }.value
-  val albums = library("artist albums", id) { albums("a.artistId = ?", listOf(id), AlbumSort.YEAR) }.value.orEmpty()
+  val artist = library("artist", id) { artists("a.id = ?", listOf(id), every = true).firstOrNull() }.value
+  // Someone who is only in a library that is switched off can still be opened from the queue.
+  val albums = library("artist albums", id) { albums("a.artistId = ?", listOf(id), AlbumSort.YEAR).ifEmpty { albums("a.artistId = ?", listOf(id), AlbumSort.YEAR, every = true) } }.value.orEmpty()
   val also by library("appears on", id) { albums("a.id IN (SELECT albumId FROM songs WHERE artistId = ?) AND a.artistId <> ?", listOf(id, id), AlbumSort.YEAR) }
-  val songs = library("artist songs", id) { songs(SongQuery("s.artistId = ? OR s.albumId IN (SELECT id FROM albums WHERE artistId = ?)", listOf(id, id), "s.playCount DESC, s.starred DESC, s.year, s.disc, s.track")) }.value.orEmpty()
+  val songs = library("artist songs", id) { SongQuery("s.artistId = ? OR s.albumId IN (SELECT id FROM albums WHERE artistId = ?)", listOf(id, id), "s.playCount DESC, s.starred DESC, s.year, s.disc, s.track").let { q -> songs(q).ifEmpty { songs(q.copy(every = true)) } } }.value.orEmpty()
   val name = artist?.name ?: albums.firstOrNull()?.artist ?: songs.firstOrNull()?.artist.orEmpty()
   val top by remote("top", id, name) { if (name.isEmpty()) emptyList() else topSongs(name) }
   val info by remote("bio", id) { artistInfo(id) }
   val known by library("similar", info.data?.similarArtist?.map { it.id }) { info.data?.similarArtist.orEmpty().mapNotNull { a -> artists("a.id = ?", listOf(a.id)).firstOrNull() } }
-  val best = top.data?.takeIf { it.isNotEmpty() } ?: songs.take(5)
+  val heard by library("top shown", id, top.data?.map { it.id }) { shown(top.data.orEmpty()) }
+  val best = heard?.takeIf { it.isNotEmpty() } ?: songs.take(5)
   val list = rememberLazyListState()
   Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = LocalChrome.current + 12.dp)) {
@@ -155,7 +157,7 @@ fun ArtistScreen(id: String, tag: String) {
         }
       }
       if (best.isNotEmpty()) {
-        item("top") { Heading(if (top.data.isNullOrEmpty()) "Songs" else "Top songs") }
+        item("top") { Heading(if (heard.isNullOrEmpty()) "Songs" else "Top songs") }
         itemsIndexed(best.take(5), key = { i, s -> "${s.id}#$i" }) { i, s -> SongRow(s, detail = s.album.orEmpty()) { Playback.play(best, i) } }
       }
       if (albums.isNotEmpty()) item("albums") { Heading("Albums"); Tiles(albums, "artist") }

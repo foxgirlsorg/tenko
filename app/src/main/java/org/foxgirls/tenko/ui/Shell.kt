@@ -80,6 +80,7 @@ object Ui {
   var info by mutableStateOf<Song?>(null)
   var sleep by mutableStateOf(false)
   var speed by mutableStateOf(false)
+  var libraries by mutableStateOf(false)
   /** Opens or closes the full player */
   var player by mutableStateOf(false)
   var full by mutableStateOf(false)

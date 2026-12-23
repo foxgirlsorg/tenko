@@ -113,6 +113,9 @@ object Repo {
     if (due) { asked = now; refresh(false) }
   }
 
+  /** Shows only these libraries of the server, everywhere in the app. */
+  fun show(ids: Collection<String>) { scope.launch { runCatching { library.show(ids) }.onFailure(::say); changed() } }
+
   /** Brings the library up to date. Without a connection it simply stays as it is. */
   fun refresh(full: Boolean) {
     val s = _session.value ?: return

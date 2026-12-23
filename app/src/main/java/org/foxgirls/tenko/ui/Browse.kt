@@ -81,7 +81,7 @@ private fun Library.mixes(): List<Mix> {
   }
   add("Favourites", "s.starred > 0")
   genres().sortedByDescending { it.songs }.take(5).forEach { add(it.name, "s.genre = ? COLLATE NOCASE", it.name) }
-  all("SELECT year / 10 * 10, COUNT(*) FROM songs WHERE year > 0 GROUP BY 1 HAVING COUNT(*) >= 5 ORDER BY 2 DESC LIMIT 3") { it.getLong(0).toInt() }.forEach { add("The ${it}s", "s.year BETWEEN ? AND ?", it, it + 9) }
+  all("SELECT year / 10 * 10, COUNT(*) FROM songs WHERE year > 0 AND ${shown("lib")} GROUP BY 1 HAVING COUNT(*) >= 5 ORDER BY 2 DESC LIMIT 3") { it.getLong(0).toInt() }.forEach { add("The ${it}s", "s.year BETWEEN ? AND ?", it, it + 9) }
   add("Never played", "COALESCE(s.playCount, 0) = 0")
   return out
 }
@@ -112,6 +112,7 @@ fun Home() {
 
   Column(Modifier.fillMaxSize()) {
     Title("Tenko") {
+      LibrariesButton()
       if (sync.running) Box(Modifier.size(46.dp), Alignment.Center) { Spinner(size = 18.dp) }
       if (sync.offline) IconButton(I.offline, "No connection. Try again", color = c.soft) { Repo.refresh(false) }
       IconButton(I.settings, "Settings") { nav.open(SettingsRoute()) }
@@ -153,6 +154,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.tiles(i: Int, row: Ho
 @Composable
 private fun FirstSync() {
   val sync by Repo.sync.collectAsStateWithLifecycle()
+  val hidden by library("off") { off.isNotEmpty() }
+  if (hidden == true) return Empty("Nothing in the chosen libraries", "Others are switched off.", action = "Libraries") { Ui.libraries = true }
   Column(Modifier.fillMaxWidth().padding(20.dp, 24.dp)) {
     if (sync.running) {
       Text("Copying your library", style = T.section)
@@ -226,6 +229,7 @@ fun LibraryScreen(first: String) {
     val wide = isWide()
     Title("Library") {
       val nav = LocalNav.current
+      LibrariesButton()
       if (wide) {
         IconButton(I.playback, "Play the whole library", enabled = n.songs > 0) { Actions.playLibrary(false) }
         IconButton(I.shuffle, "Shuffle the whole library", enabled = n.songs > 0) { Actions.playLibrary(true) }
@@ -382,7 +386,7 @@ private fun Starred() {
 
 @Composable
 private fun Downloads() {
-  val songs = library("downloads") { songs(SongQuery(order = "w.state = 'done', w.time DESC", join = "JOIN downloads w ON w.id = s.id")) }.value ?: return Box(Modifier.fillMaxSize())
+  val songs = library("downloads") { songs(SongQuery(order = "w.state = 'done', w.time DESC", join = "JOIN downloads w ON w.id = s.id", every = true)) }.value ?: return Box(Modifier.fillMaxSize())
   if (songs.isEmpty()) return Empty("Nothing downloaded", "Download albums, playlists or songs to hear them without a connection.")
   val open = songs.count { it.state != "done" }
   val progress by produceState(emptyMap<String, Int>(), open > 0) { while (open > 0) { value = Media.progress(); delay(700) } }

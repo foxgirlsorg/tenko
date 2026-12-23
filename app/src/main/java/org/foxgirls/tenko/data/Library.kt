@@ -8,7 +8,12 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 
-data class SongQuery(val where: String = "1", val args: List<Any> = emptyList(), val order: String = "s.title COLLATE NOCASE", val limit: Int = 50000, val join: String = "")
+data class SongQuery(val where: String = "1", val args: List<Any> = emptyList(), val order: String = "s.title COLLATE NOCASE", val limit: Int = 50000, val join: String = "",
+  /** Also from the libraries that are switched off */
+  val every: Boolean = false)
+
+/** One of the libraries on the server. */
+data class Folder(val id: String, val name: String, val on: Boolean, val songs: Int)
 
 enum class AlbumSort(val label: String, val sql: String, val down: Boolean) {
   NAME("Name", "a.name COLLATE NOCASE", false), ARTIST("Artist", "a.artist COLLATE NOCASE", false), YEAR("Year", "a.year", true), ADDED("Date added", "a.created", true),
@@ -26,6 +31,8 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
     writer.execSQL("PRAGMA synchronous = NORMAL")
     writer.execSQL("PRAGMA busy_timeout = 5000")
     SCHEMA.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach(writer::execSQL)
+    // Copies from before there were several libraries
+    for (t in listOf("songs", "albums")) if (writer.prepare("SELECT 1 FROM pragma_table_info('$t') WHERE name = 'lib'").use { !it.step() }) writer.execSQL("ALTER TABLE $t ADD COLUMN lib TEXT")
     reader = if (file == ":memory:") writer else driver.open(file).also { it.execSQL("PRAGMA busy_timeout = 5000") }
   }
 
@@ -66,22 +73,61 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
   fun meta(key: String) = all("SELECT value FROM meta WHERE key = ?", listOf(key)) { it.text(0) }.firstOrNull()
   fun setMeta(key: String, value: String) = run("INSERT OR REPLACE INTO meta VALUES (?, ?)", key, value)
 
+  // Several libraries on one server
+
+  /** The libraries that are switched off */
+  @Volatile var off: List<String> = emptyList()
+    private set
+  init { readOff() }
+  private fun readOff() { off = all("SELECT id FROM libs WHERE shown = 0 ORDER BY id") { it.getText(0) } }
+
+  fun folders(): List<Folder> = all("SELECT id, name, shown, (SELECT COUNT(*) FROM songs s WHERE s.lib = l.id) FROM libs l ORDER BY name COLLATE NOCASE") { Folder(it.getText(0), it.text(1).orEmpty(), it.num(2) == 1, it.num(3)) }
+  /** Shows only these. At least one stays on, or everything would look empty. */
+  fun show(ids: Collection<String>) {
+    transaction {
+      run("UPDATE libs SET shown = id IN (SELECT value FROM json_each(?))", text(ids.toList()))
+      run("UPDATE libs SET shown = 1 WHERE NOT EXISTS (SELECT 1 FROM libs WHERE shown = 1)")
+    }
+    readOff()
+  }
+  /** The condition that leaves out what is switched off. [column] holds the library's id. */
+  fun shown(column: String) = if (off.isEmpty()) "1" else "COALESCE($column, '') NOT IN (${off.joinToString { "'" + it.replace("'", "''") + "'" }})"
+  /** The same for songs that came from the server. */
+  fun shown(list: List<Song>): List<Song> {
+    if (off.isEmpty()) return list
+    val hidden = all("SELECT id FROM songs s WHERE id IN (SELECT value FROM json_each(?)) AND NOT (${shown("s.lib")})", listOf(text(list.map { it.id }))) { it.getText(0) }.toSet()
+    return list.filter { it.id !in hidden }
+  }
+
   // Copying
 
   /** Without a new scan on the server only favourites and playlists are read again. Returns whether everything was. */
   fun sync(api: Api, full: Boolean, stamp: Long = System.currentTimeMillis(), report: (Int, Int) -> Unit = { _, _ -> }): Boolean {
     val scan = api.scan()
-    val mark = "${scan.lastScan}/${scan.count}"
+    val folders = api.folders()
+    val mark = "${scan.lastScan}/${scan.count}/${folders.keys.sorted().joinToString(",")}"
     // Play counts change without a scan, so a full copy is made once a day anyway.
     val whole = full || meta("scan") != mark || stamp - (meta("synced")?.toLongOrNull() ?: 0) > 86_400_000
     if (whole) {
-      pages({ api.songPage(it, PAGE) }) { page, n ->
-        run(PUT_SONGS, stamp, page.toString())
-        report(n, maxOf(scan.count.toInt(), n))
+      // The server does not say which library a song is from, so each is asked for alone. Servers with only one may not know the question.
+      val several = folders.size > 1
+      var before = 0
+      for (f in folders.keys.ifEmpty { setOf(null) }) {
+        val ask = f.takeIf { several }
+        var here = 0
+        pages({ api.songPage(it, PAGE, ask) }) { page, n ->
+          run(PUT_SONGS, stamp, page.toString(), f)
+          here = n
+          report(before + n, maxOf(scan.count.toInt(), before + n))
+        }
+        before += here
+        pages({ api.albumPage(it, PAGE, ask) }) { page, _ -> run(PUT_ALBUMS, stamp, page.toString(), f) }
       }
-      pages({ api.albumPage(it, PAGE) }) { page, _ -> run(PUT_ALBUMS, stamp, page.toString()) }
       run(PUT_ARTISTS, stamp, api.allArtists().toString())
+      val artists = if (several) folders.keys.associateWith { api.artistsIn(it).toString() } else emptyMap()
       transaction {
+        run("DELETE FROM artist_libs")
+        for ((f, list) in artists) run("INSERT OR REPLACE INTO artist_libs SELECT ${j("id")}, ?1, COALESCE(${j("albumCount")}, 0) FROM json_each(?2)", f, list)
         for (t in listOf("songs", "albums", "artists")) run("DELETE FROM $t WHERE seen <> ?", stamp)
         setMeta("scan", mark)
         setMeta("synced", stamp.toString())
@@ -94,6 +140,12 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
         run("UPDATE $table SET starred = ? WHERE COALESCE(starred, 0) = 0 AND id IN (SELECT value FROM json_each(?))", stamp, ids)
       }
     }
+    transaction {
+      for ((id, name) in folders) run("INSERT INTO libs VALUES (?, ?, 1) ON CONFLICT(id) DO UPDATE SET name = excluded.name", id, name)
+      run("DELETE FROM libs WHERE id NOT IN (SELECT value FROM json_each(?))", text(folders.keys.toList()))
+      run("UPDATE libs SET shown = 1 WHERE NOT EXISTS (SELECT 1 FROM libs WHERE shown = 1)")
+    }
+    readOff()
     syncPlaylists(api)
     return whole
   }
@@ -133,7 +185,7 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
   // Reading
 
   fun songs(q: SongQuery = SongQuery()): List<Song> =
-    all("SELECT $SONG FROM songs s ${q.join} WHERE ${q.where} ORDER BY ${q.order} LIMIT ${q.limit}", q.args) { r ->
+    all("SELECT $SONG FROM songs s ${q.join} WHERE (${q.where}) AND ${if (q.every) "1" else shown("s.lib")} ORDER BY ${q.order} LIMIT ${q.limit}", q.args) { r ->
       val gain = (22..25).map { if (r.isNull(it)) null else r.getDouble(it) }
       Song(
         r.getText(0), r.text(1).orEmpty(), r.text(2), r.text(3), r.text(4), r.text(5), r.text(6), r.num(7), r.num(8), r.num(9), r.num(10), r.text(11), r.text(12), r.num(13), r.num(14), r.num(15),
@@ -142,27 +194,30 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
       )
     }
 
-  fun albumSongs(id: String) = songs(SongQuery("s.albumId = ?", listOf(id), IN_ALBUM))
-  fun playlistSongs(id: String) = songs(SongQuery("p.playlistId = ?", listOf(id), "p.pos", join = "JOIN playlist_songs p ON p.songId = s.id"))
-  fun songsByIds(ids: List<String>) = songs(SongQuery(args = listOf(text(ids)), order = "w.key", join = "JOIN json_each(?) w ON w.value = s.id"))
+  fun albumSongs(id: String) = songs(SongQuery("s.albumId = ?", listOf(id), IN_ALBUM, every = true))
+  fun playlistSongs(id: String) = songs(SongQuery("p.playlistId = ?", listOf(id), "p.pos", join = "JOIN playlist_songs p ON p.songId = s.id", every = true))
+  fun songsByIds(ids: List<String>) = songs(SongQuery(args = listOf(text(ids)), order = "w.key", join = "JOIN json_each(?) w ON w.value = s.id", every = true))
   /** What the lists leave out: path, comment, channels and the day it was added. */
   fun details(id: String): Song? = all("SELECT json FROM songs WHERE id = ?", listOf(id)) { json.decodeFromString<Song>(it.getText(0)) }.firstOrNull()
 
-  fun albums(where: String = "1", args: List<Any> = emptyList(), sort: AlbumSort = AlbumSort.NAME, flip: Boolean = false, limit: Int = 50000): List<Album> {
+  fun albums(where: String = "1", args: List<Any> = emptyList(), sort: AlbumSort = AlbumSort.NAME, flip: Boolean = false, limit: Int = 50000, every: Boolean = false): List<Album> {
     val desc = if (sort != AlbumSort.RANDOM && sort.down != flip) " DESC" else ""
     val then = if (sort == AlbumSort.ARTIST) "a.year" else "a.name COLLATE NOCASE"
-    return all("SELECT a.id, a.name, a.artist, a.artistId, a.coverArt, a.songCount, a.duration, a.year, a.genre, a.created, a.starred, a.rating, a.playCount, a.played, (SELECT x.suffix FROM songs x WHERE x.albumId = a.id LIMIT 1) FROM albums a WHERE $where ORDER BY ${sort.sql}$desc, $then LIMIT $limit", args) { r ->
+    return all("SELECT a.id, a.name, a.artist, a.artistId, a.coverArt, a.songCount, a.duration, a.year, a.genre, a.created, a.starred, a.rating, a.playCount, a.played, (SELECT x.suffix FROM songs x WHERE x.albumId = a.id LIMIT 1) FROM albums a WHERE ($where) AND ${if (every) "1" else shown("a.lib")} ORDER BY ${sort.sql}$desc, $then LIMIT $limit", args) { r ->
       Album(r.getText(0), r.text(1).orEmpty(), r.text(2), r.text(3), r.text(4), r.num(5), r.num(6), r.num(7), r.text(8), iso(r.long(9)), iso(r.long(10)), r.num(11), r.num(12), iso(r.long(13)), r.text(14))
     }
   }
 
-  fun artists(where: String = "a.albumCount > 0", args: List<Any> = emptyList(), byCount: Boolean = false, flip: Boolean = false, limit: Int = 50000): List<Artist> =
-    all("SELECT a.id, a.name, a.coverArt, a.albumCount, a.starred FROM artists a WHERE $where ORDER BY ${if (byCount) "a.albumCount ${if (flip) "" else "DESC"}, " else ""}a.name COLLATE NOCASE ${if (!byCount && flip) "DESC" else ""} LIMIT $limit", args) { r ->
+  fun artists(where: String = "a.albumCount > 0", args: List<Any> = emptyList(), byCount: Boolean = false, flip: Boolean = false, limit: Int = 50000, every: Boolean = false): List<Artist> =
+    all("SELECT a.id, a.name, a.coverArt, ${if (every || off.isEmpty()) "a.albumCount" else "(SELECT SUM(l.albums) FROM artist_libs l WHERE l.artistId = a.id AND ${shown("l.lib")})"}, a.starred FROM artists a WHERE ($where) AND ${if (every) "1" else artistShown()} ORDER BY ${if (byCount) "4 ${if (flip) "" else "DESC"}, " else ""}a.name COLLATE NOCASE ${if (!byCount && flip) "DESC" else ""} LIMIT $limit", args) { r ->
       Artist(r.getText(0), r.text(1).orEmpty(), r.text(2), r.num(3), iso(r.long(4)))
     }
 
+  /** An artist can be in several libraries. */
+  private fun artistShown() = if (off.isEmpty()) "1" else "EXISTS (SELECT 1 FROM artist_libs l WHERE l.artistId = a.id AND ${shown("l.lib")})"
+
   fun genres(): List<Genre> =
-    all("SELECT genre, COUNT(*), COUNT(DISTINCT albumId), MIN(coverArt) FROM songs WHERE COALESCE(genre, '') <> '' GROUP BY genre COLLATE NOCASE ORDER BY genre COLLATE NOCASE") { Genre(it.getText(0), it.num(1), it.num(2), it.text(3)) }
+    all("SELECT genre, COUNT(*), COUNT(DISTINCT albumId), MIN(coverArt) FROM songs WHERE COALESCE(genre, '') <> '' AND ${shown("lib")} GROUP BY genre COLLATE NOCASE ORDER BY genre COLLATE NOCASE") { Genre(it.getText(0), it.num(1), it.num(2), it.text(3)) }
 
   fun playlists(where: String = "1", vararg args: Any): List<Playlist> =
     all("SELECT id, name, comment, owner, public, songCount, duration, coverArt, changed FROM playlists WHERE $where ORDER BY name COLLATE NOCASE", args.toList()) { r ->
@@ -170,9 +225,13 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
     }
 
   data class Counts(val albums: Int = 0, val artists: Int = 0, val songs: Int = 0, val genres: Int = 0, val starred: Int = 0, val downloads: Int = 0)
-  fun counts() = all(
-    """SELECT (SELECT COUNT(*) FROM albums), (SELECT COUNT(*) FROM artists WHERE albumCount > 0), (SELECT COUNT(*) FROM songs), (SELECT COUNT(DISTINCT genre COLLATE NOCASE) FROM songs WHERE COALESCE(genre, '') <> ''),
-    (SELECT COUNT(*) FROM songs WHERE starred > 0) + (SELECT COUNT(*) FROM albums WHERE starred > 0) + (SELECT COUNT(*) FROM artists WHERE starred > 0), (SELECT COUNT(*) FROM downloads)""") { Counts(it.num(0), it.num(1), it.num(2), it.num(3), it.num(4), it.num(5)) }.first()
+  fun counts(every: Boolean = false): Counts {
+    val on = if (every) "1" else shown("lib")
+    val artist = if (every) "1" else artistShown()
+    return all(
+      """SELECT (SELECT COUNT(*) FROM albums WHERE $on), (SELECT COUNT(*) FROM artists a WHERE a.albumCount > 0 AND $artist), (SELECT COUNT(*) FROM songs WHERE $on), (SELECT COUNT(DISTINCT genre COLLATE NOCASE) FROM songs WHERE COALESCE(genre, '') <> '' AND $on),
+      (SELECT COUNT(*) FROM songs WHERE starred > 0 AND $on) + (SELECT COUNT(*) FROM albums WHERE starred > 0 AND $on) + (SELECT COUNT(*) FROM artists a WHERE a.starred > 0 AND $artist), (SELECT COUNT(*) FROM downloads)""") { Counts(it.num(0), it.num(1), it.num(2), it.num(3), it.num(4), it.num(5)) }.first()
+  }
 
   fun smarts(): List<Smart> = all("SELECT body FROM smart ORDER BY name COLLATE NOCASE") { json.decodeFromString<Smart>(it.getText(0)) }
   fun saveSmart(s: Smart) = run("INSERT OR REPLACE INTO smart VALUES (?, ?, ?)", s.id, s.name, json.encodeToString(Smart.serializer(), s))
@@ -230,6 +289,8 @@ CREATE TABLE IF NOT EXISTS albums (id TEXT PRIMARY KEY, name TEXT, artist TEXT, 
   starred INTEGER, rating INTEGER, playCount INTEGER, played INTEGER, created INTEGER, seen INTEGER) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS albums_artist ON albums(artistId);
 CREATE TABLE IF NOT EXISTS artists (id TEXT PRIMARY KEY, name TEXT, coverArt TEXT, albumCount INTEGER, starred INTEGER, seen INTEGER) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS artist_libs (artistId TEXT, lib TEXT, albums INTEGER, PRIMARY KEY (artistId, lib)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS libs (id TEXT PRIMARY KEY, name TEXT, shown INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS playlists (id TEXT PRIMARY KEY, name TEXT, comment TEXT, owner TEXT, public INTEGER, songCount INTEGER, duration INTEGER, coverArt TEXT, changed TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS playlist_songs (playlistId TEXT, pos INTEGER, songId TEXT, PRIMARY KEY (playlistId, pos)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS smart (id TEXT PRIMARY KEY, name TEXT, body TEXT) WITHOUT ROWID;
@@ -243,9 +304,9 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID
 
     // One statement for a whole page of the server's answer: SQLite reads the JSON itself.
     private val PUT_SONGS = "INSERT OR REPLACE INTO songs SELECT ${j("id", "title", "artist", "artistId", "album", "albumId", "genre", "year", "track", "discNumber", "duration", "bitRate", "bitDepth", "samplingRate", "suffix", "size", "coverArt", "bpm", "comment", "path", "replayGain.trackGain", "replayGain.albumGain", "replayGain.trackPeak", "replayGain.albumPeak")}, " +
-      "${ms("starred")}, COALESCE(${j("userRating")}, 0), COALESCE(${j("playCount")}, 0), ${ms("played")}, ${ms("created")}, value, ?1 FROM json_each(?2)"
+      "${ms("starred")}, COALESCE(${j("userRating")}, 0), COALESCE(${j("playCount")}, 0), ${ms("played")}, ${ms("created")}, value, ?1, ?3 FROM json_each(?2)"
     private val PUT_ALBUMS = "INSERT OR REPLACE INTO albums SELECT ${j("id", "name", "artist", "artistId", "coverArt", "songCount", "duration", "year", "genre")}, " +
-      "${ms("starred")}, COALESCE(${j("userRating")}, 0), COALESCE(${j("playCount")}, 0), ${ms("played")}, ${ms("created")}, ?1 FROM json_each(?2)"
+      "${ms("starred")}, COALESCE(${j("userRating")}, 0), COALESCE(${j("playCount")}, 0), ${ms("played")}, ${ms("created")}, ?1, ?3 FROM json_each(?2)"
     private val PUT_ARTISTS = "INSERT OR REPLACE INTO artists SELECT ${j("id", "name", "coverArt")}, COALESCE(${j("albumCount")}, 0), ${ms("starred")}, ?1 FROM json_each(?2)"
     private val PUT_PLAYLISTS = "INSERT OR REPLACE INTO playlists SELECT ${j("id", "name", "comment", "owner", "public", "songCount", "duration", "coverArt", "changed")} FROM json_each(?1)"
   }

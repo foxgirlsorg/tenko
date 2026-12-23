@@ -18,8 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +73,35 @@ fun Confirm(title: String, text: String, action: String, onClose: () -> Unit, on
   }
 }
 
+/** Which of the server's libraries are shown. It is there only when there is something to choose. */
+@Composable
+fun LibrariesButton() {
+  val all = library("folders") { folders() }.value.orEmpty()
+  if (all.size < 2) return
+  val on = all.filter { it.on }
+  val text = when (on.size) { all.size -> "All libraries"; 1 -> on[0].name; else -> "${on.size} of ${all.size} libraries" }
+  Row(Modifier.padding(end = 4.dp).press(label = "Libraries: $text") { Ui.libraries = true }.background(c.secondary, CircleShape).padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    Text(text, Modifier.widthIn(max = 150.dp), style = T.small.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Ico(I.down, size = 14.dp, color = c.soft)
+  }
+}
+
+@Composable
+private fun LibrariesSheet() = Sheet({ Ui.libraries = false }, "Libraries") {
+  val all = library("folders") { folders() }.value.orEmpty()
+  val on = all.filter { it.on }.map { it.id }
+  for (f in all) {
+    val last = on == listOf(f.id)
+    Line(f.name, Modifier.semantics { role = Role.Switch; stateDescription = if (f.on) "On" else "Off" }, if (last) "${count(f.songs, "song")}. One has to stay on" else count(f.songs, "song"), enabled = !last, right = {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!last) Text("Only this", Modifier.press(label = "Only ${f.name}") { Repo.show(listOf(f.id)) }.padding(horizontal = 14.dp, vertical = 10.dp), style = T.small, color = c.soft)
+        Switch(f.on)
+      }
+    }) { Repo.show(if (f.on) on - f.id else on + f.id) }
+  }
+  if (on.size < all.size) Line("Show all", icon = I.check) { Repo.show(all.map { it.id }) }
+}
+
 /** The sheets that any screen can open. */
 @Composable
 fun Sheets() {
@@ -77,6 +110,7 @@ fun Sheets() {
   Ui.info?.let { Info(it) }
   if (Ui.sleep) SleepSheet()
   if (Ui.speed) SpeedSheet()
+  if (Ui.libraries) LibrariesSheet()
 }
 
 @Composable

@@ -58,7 +58,7 @@ object Actions {
 
   /** The song, then others like it: the server's choice if it has one, otherwise from the same shelves here. */
   fun mix(seed: Song) = run {
-    val found = runCatching { Repo.api.similar(seed.id) }.getOrDefault(emptyList()).filter { it.id != seed.id }
+    val found = runCatching { Repo.api.similar(seed.id) }.getOrDefault(emptyList()).filter { it.id != seed.id }.let(Repo.library::shown)
     val rest = if (found.size >= 5) found else Repo.library.mixFrom(seed)
     main { Playback.play(listOf(seed) + rest) }
     Repo.say("Mix from ${seed.title}")

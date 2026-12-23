@@ -109,9 +109,13 @@ class Api(val server: Server) {
 
   fun ping() { call("ping", timeout = 10000) }
   /** One page of all songs, as the server's own JSON. */
-  fun songPage(offset: Int, count: Int) = call("search3", "query" to "", "songCount" to count, "songOffset" to offset, "albumCount" to 0, "artistCount" to 0, timeout = 60000).div("searchResult3").array("song")
-  fun albumPage(offset: Int, size: Int) = call("getAlbumList2", "type" to "alphabeticalByName", "size" to size, "offset" to offset, timeout = 60000).div("albumList2").array("album")
-  fun allArtists() = JsonArray(call("getArtists", timeout = 60000).div("artists").array("index").flatMap { (it as? JsonObject).array("artist") })
+  fun songPage(offset: Int, count: Int, folder: String? = null) = call("search3", "musicFolderId" to folder, "query" to "", "songCount" to count, "songOffset" to offset, "albumCount" to 0, "artistCount" to 0, timeout = 60000).div("searchResult3").array("song")
+  fun albumPage(offset: Int, size: Int, folder: String? = null) = call("getAlbumList2", "musicFolderId" to folder, "type" to "alphabeticalByName", "size" to size, "offset" to offset, timeout = 60000).div("albumList2").array("album")
+  /** The libraries on the server that this account may use, by id. */
+  fun folders(): Map<String, String> = (call("getMusicFolders") / "musicFolders").array("musicFolder").map { it.jsonObject }.associate { f -> f["id"]!!.jsonPrimitive.content.let { it to (f["name"]?.jsonPrimitive?.content ?: "Library $it") } }
+  /** Navidrome answers with an error for a library without music. */
+  fun artistsIn(folder: String) = try { allArtists(folder) } catch (e: ServerException) { if (e.code == 70) JsonArray(emptyList()) else throw e }
+  fun allArtists(folder: String? = null) = JsonArray(call("getArtists", "musicFolderId" to folder, timeout = 60000).div("artists").array("index").flatMap { (it as? JsonObject).array("artist") })
   private fun JsonObject?.array(key: String) = this?.get(key) as? JsonArray ?: JsonArray(emptyList())
 
   data class Starred(val songs: List<String>, val albums: List<String>, val artists: List<String>)

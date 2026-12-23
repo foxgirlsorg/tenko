@@ -53,7 +53,7 @@ private fun Overview() {
   val s by settings()
   val session by Repo.session.collectAsStateWithLifecycle()
   val sync by Repo.sync.collectAsStateWithLifecycle()
-  val counts by library("counts") { counts() }
+  val counts by library("all counts") { counts(every = true) }
   val at by library("synced") { meta("synced")?.toLongOrNull() }
   fun go(page: String) = nav.open(SettingsRoute(page))
   Line(session?.server?.name.orEmpty(), hint = "Signed in as ${session?.server?.user}", icon = I.server) { go("servers") }
