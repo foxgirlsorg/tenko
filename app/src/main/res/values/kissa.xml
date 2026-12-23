@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="kissa_downloads">Downloads</string>
+  <string name="kissa_widget">Player</string>
+  <string name="kissa_nothing">Nothing playing</string>
+  <string name="kissa_previous">Previous</string>
+  <string name="kissa_play">Play or pause</string>
+  <string name="kissa_next">Next</string>
+</resources>

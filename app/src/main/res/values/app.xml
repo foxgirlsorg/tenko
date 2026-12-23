@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Kissa</string>
+  <color name="ground">#141312</color>
+  <color name="splash">#0E0D0C</color>
+  <style name="App" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/splash</item>
+    <item name="android:windowLayoutInDisplayCutoutMode" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="27">shortEdges</item>
+  </style>
+  <style name="Splash" parent="Theme.SplashScreen">
+    <item name="windowSplashScreenBackground">@color/splash</item>
+    <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_fg</item>
+    <item name="postSplashScreenTheme">@style/App</item>
+  </style>
+  <style name="CastDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert" />
+</resources>

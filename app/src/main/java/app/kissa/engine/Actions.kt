@@ -1,0 +1,98 @@
+package app.kissa.engine
+
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import app.kissa.data.Repo
+import app.kissa.data.Song
+import app.kissa.data.count
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What can be done with songs, albums and playlists, from any screen or button. */
+@OptIn(UnstableApi::class)
+object Actions {
+  private suspend fun main(work: () -> Unit) = withContext(Dispatchers.Main) { work() }
+  private fun run(work: suspend () -> Unit) = Repo.scope.launch {
+    try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { Repo.say(e) }
+  }
+
+  /** Shows the change at once and takes it back when the server refuses. [kind] is song, album or artist. */
+  fun star(kind: String, id: String, on: Boolean) = run {
+    suspend fun write(v: Boolean) {
+      if (kind == "song") main { Playback.setStarred(id, v) }
+      Repo.library.setStarred(kind, id, v)
+      Repo.changed()
+    }
+    write(on)
+    try { Repo.api.star(kind, id, on) } catch (e: Exception) { write(!on); throw e }
+  }
+
+  fun rate(kind: String, id: String, rating: Int, before: Int) = run {
+    fun write(v: Int) { Repo.library.setRating(kind, id, v); Repo.changed() }
+    write(rating)
+    try { Repo.api.rate(id, rating) } catch (e: Exception) { write(before); throw e }
+  }
+
+  fun queueNext(songs: List<Song>) {
+    Playback.add(songs, true)
+    Repo.say(if (songs.size == 1) "Next: ${songs[0].title}" else "${count(songs.size, "song")} play next")
+  }
+  fun queueLast(songs: List<Song>) {
+    Playback.add(songs, false)
+    Repo.say(if (songs.size == 1) "Added to the queue: ${songs[0].title}" else "${count(songs.size, "song")} added to the queue")
+  }
+
+  fun playAlbum(id: String, shuffle: Boolean = false) = run { Repo.library.albumSongs(id).let { main { Playback.play(it, 0, shuffle) } } }
+
+  /** The song, then others like it: the server's choice if it has one, otherwise from the same shelves here. */
+  fun mix(seed: Song) = run {
+    val found = runCatching { Repo.api.similar(seed.id) }.getOrDefault(emptyList()).filter { it.id != seed.id }
+    val rest = if (found.size >= 5) found else Repo.library.mixFrom(seed)
+    main { Playback.play(listOf(seed) + rest) }
+    Repo.say("Mix from ${seed.title}")
+  }
+
+  fun download(songs: List<Song>) {
+    val new = songs.filter { !it.isRadio && it.state != "done" }
+    if (new.isEmpty()) return Repo.say("Already downloaded")
+    Media.download(new)
+    Repo.say("Downloading ${count(new.size, "song")}")
+  }
+  fun removeDownloads(songs: List<Song>) {
+    val have = songs.filter { it.state != null }
+    Media.remove(have.map { it.id })
+    Repo.say("${count(have.size, "download")} removed")
+  }
+
+  private suspend fun lists(work: () -> Unit) {
+    try { work() } finally {
+      runCatching { Repo.library.syncPlaylists(Repo.api) }
+      Repo.changed()
+    }
+  }
+  fun addToPlaylist(id: String, name: String, songs: List<Song>) = run {
+    lists { Repo.api.addToPlaylist(id, songs.map { it.id }) }
+    Repo.say("${count(songs.size, "song")} added to $name")
+  }
+  fun createPlaylist(name: String, songs: List<Song>) = run {
+    lists { Repo.api.createPlaylist(name, songs.map { it.id }) }
+    Repo.say("$name created")
+  }
+  fun editPlaylist(id: String, name: String, comment: String, public: Boolean) = run { lists { Repo.api.editPlaylist(id, name, comment, public) } }
+  fun deletePlaylist(id: String) = run { lists { Repo.api.deletePlaylist(id) } }
+  /** The new order shows immediately; the server follows, and what it says in the end counts. */
+  fun setPlaylistSongs(id: String, songs: List<String>) = run {
+    Repo.library.setPlaylistSongs(id, songs)
+    Repo.changed()
+    lists { Repo.api.setPlaylistSongs(id, songs) }
+  }
+
+  fun restoreQueue() = run {
+    val q = Repo.api.playQueue()
+    if (q == null || q.entry.isEmpty()) return@run Repo.say("There is no queue on the server.")
+    main { Playback.resume(q.entry, q.entry.indexOfFirst { it.id == q.current }.coerceAtLeast(0), q.position) }
+    Repo.say("Queue from ${q.changedBy ?: "the server"} restored")
+  }
+}
