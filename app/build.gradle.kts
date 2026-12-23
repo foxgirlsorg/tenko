@@ -10,12 +10,12 @@ val keyFile = rootProject.file("keys/signing.properties")
 val signing = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use(::load) }
 
 android {
-  namespace = "app.kissa"
+  namespace = "org.foxgirls.tenko"
   compileSdk { version = release(37) }
   buildToolsVersion = "36.0.0"
 
   defaultConfig {
-    applicationId = "app.kissa.player"
+    applicationId = "org.foxgirls.tenko"
     minSdk = 26
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     targetSdk = 36

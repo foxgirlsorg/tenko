@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="tenko_downloads">Downloads</string>
+  <string name="tenko_widget">Player</string>
+  <string name="tenko_nothing">Nothing playing</string>
+  <string name="tenko_previous">Previous</string>
+  <string name="tenko_play">Play or pause</string>
+  <string name="tenko_next">Next</string>
+</resources>

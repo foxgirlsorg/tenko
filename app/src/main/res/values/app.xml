@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">Kissa</string>
+  <string name="app_name">Tenko</string>
   <color name="ground">#141312</color>
   <color name="splash">#0E0D0C</color>
   <style name="App" parent="android:Theme.Material.NoActionBar">
