@@ -1,5 +1,8 @@
 package org.foxgirls.tenko.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -49,8 +52,15 @@ fun Login(adding: Boolean = false) {
     if (adding) Title("Add a server", back = true)
     Column(Modifier.fillMaxSize().then(if (adding) Modifier else Modifier.statusBarsPadding()).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = if (adding) LocalChrome.current + 20.dp else 40.dp).wrapContentWidth().widthIn(max = 480.dp).fillMaxWidth()) {
       if (!adding) Column(Modifier.padding(top = 72.dp, bottom = 32.dp)) {
-        Rise(0) { Text("Tenko", Modifier.semantics { heading() }, style = T.display.copy(fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(46f, androidx.compose.ui.unit.TextUnitType.Sp))) }
-        Rise(1) { Text("Sign in to your Navidrome server to listen to your own records.", Modifier.padding(top = 8.dp), color = c.soft) }
+        Rise(0) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.background(c.lamp, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 9.dp, vertical = 10.dp).clearAndSetSemantics {}) {
+              for (sign in listOf("天", "狐")) Text(sign, style = T.title.copy(fontWeight = FontWeight.Bold, localeList = JAPANESE), color = androidx.compose.ui.graphics.Color(0xFF141312))
+            }
+            Text("Tenko", Modifier.padding(start = 16.dp).semantics { heading() }, style = T.display.copy(fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(46f, androidx.compose.ui.unit.TextUnitType.Sp)))
+          }
+        }
+        Rise(1) { Text("Sign in to your Navidrome server to listen to your own records.", Modifier.padding(top = 18.dp), color = c.soft) }
       }
       Rise(2) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

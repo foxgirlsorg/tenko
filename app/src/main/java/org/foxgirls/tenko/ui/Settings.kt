@@ -66,7 +66,10 @@ private fun Overview() {
   Line("First screen", hint = "Which rows it has, and their order", icon = I.home) { go("home") }
   Spacer(Modifier.height(14.dp))
   Line("Restore the queue from the server", hint = "What another player left there", icon = I.restore) { Actions.restoreQueue() }
-  Text("Tenko ${BuildConfig.VERSION_NAME}", Modifier.padding(horizontal = 20.dp, vertical = 18.dp), style = T.small, color = c.soft)
+  Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+    Text("Tenko 天狐 ${BuildConfig.VERSION_NAME}", style = T.small.copy(localeList = JAPANESE), color = c.soft)
+    Text("The heavenly fox, which a fox becomes after a thousand years.", style = T.small, color = c.soft)
+  }
 }
 
 @Composable

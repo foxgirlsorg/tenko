@@ -49,6 +49,9 @@ private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, 
   fontFamily = Hanken, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing,
   lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
+/** The same signs are drawn differently in Chinese and in Japanese. */
+val JAPANESE = androidx.compose.ui.text.intl.LocaleList("ja")
+
 object T {
   val display = style(28, 34, FontWeight.SemiBold, (-0.02).em)
   val title = style(22, 28, FontWeight.SemiBold, (-0.015).em)
