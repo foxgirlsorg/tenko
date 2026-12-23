@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -101,8 +100,11 @@ fun Modifier.flying(key: String) = composed {
   val shared = LocalShared.current ?: return@composed this
   val screen = LocalScreen.current ?: return@composed this
   if (key.startsWith(":")) return@composed this
-  with(shared) { this@composed.sharedElement(rememberSharedContentState(key), screen, boundsTransform = { _, _ -> androidx.compose.animation.core.spring(0.86f, 340f) }) }
+  with(shared) { this@composed.sharedElement(rememberSharedContentState(key), screen, boundsTransform = { _, _ -> tween(TURN) }) }
 }
+
+/** How long turning to another page takes, in ms */
+private const val TURN = 320
 
 private var opened: Pair<Any, Long>? = null
 /** A double tap opens a page once. An album can still lead to another album, which single top would replace. */
@@ -152,14 +154,14 @@ private fun Shell() {
     // What lies behind the open player is not there for a screen reader either.
     SharedTransitionLayout((if (Ui.player) Modifier.clearAndSetSemantics {} else Modifier).padding(start = rail, end = if (wide) edgeRight else 0.dp)) {
       CompositionLocalProvider(LocalShared provides this) {
-        val far = with(LocalDensity.current) { 36.dp.roundToPx() }
         fun tab(e: NavBackStackEntry) = TABS.any { t -> e.destination.hasRoute(t.route::class) }
         NavHost(
           nav, HomeRoute, Modifier.fillMaxSize(),
-          enterTransition = { if (tab(targetState)) fadeIn(tween(200)) else fadeIn(tween(240, 40)) + slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { far } },
-          exitTransition = { if (tab(targetState)) fadeOut(tween(140)) else fadeOut(tween(200)) + slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -far } },
-          popEnterTransition = { if (tab(initialState)) fadeIn(tween(200)) else fadeIn(tween(240, 40)) + slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -far } },
-          popExitTransition = { if (tab(initialState)) fadeOut(tween(140)) else fadeOut(tween(200)) + slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { far } },
+          // A page lies on the one it came from. It slides in over it and off again, and both stay solid, so that they never show through each other.
+          enterTransition = { if (tab(targetState)) fadeIn(tween(180, 60)) else slideInHorizontally(tween(TURN)) { it } },
+          exitTransition = { if (tab(targetState)) fadeOut(tween(90)) else slideOutHorizontally(tween(TURN)) { -it / 4 } + fadeOut(tween(TURN), 0.45f) },
+          popEnterTransition = { if (tab(initialState)) fadeIn(tween(180, 60)) else slideInHorizontally(tween(TURN)) { -it / 4 } + fadeIn(tween(TURN), 0.45f) },
+          popExitTransition = { if (tab(initialState)) fadeOut(tween(90)) else slideOutHorizontally(tween(TURN)) { it } },
         ) {
           screen<HomeRoute> { Home() }
           screen<LibraryRoute> { LibraryScreen(it.toRoute<LibraryRoute>().tab) }
