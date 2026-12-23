@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -27,10 +28,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import org.foxgirls.tenko.data.ACCENT
 
 private val SWATCHES = listOf(ACCENT to "Coral", 0xF0B14A to "Amber", 0x7DB46C to "Green", 0x4FA8A0 to "Teal", 0x5B9BD5 to "Blue", 0xC77DA8 to "Pink", 0x9A958C to "Grey")
+
+/** All hues in a row. As a picture, because a gradient of many colours brings down some graphics drivers. */
+private val HUES by lazy { android.graphics.Bitmap.createBitmap(IntArray(360) { android.graphics.Color.HSVToColor(floatArrayOf(it.toFloat(), 1f, 1f)) }, 360, 1, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap() }
 
 private fun rgb(v: Int) = Color(v or 0xFF000000.toInt())
 private fun hsv(v: Int) = FloatArray(3).also { android.graphics.Color.colorToHSV(v or 0xFF000000.toInt(), it) }
@@ -87,7 +92,7 @@ private fun Picker(value: Int, onClose: () -> Unit) {
         progressBarRangeInfo = ProgressBarRangeInfo(h, 0f..359f)
         setProgress { h = it.coerceIn(0f, 359f); moved(); true }
       }.grab { x, _ -> h = x * 359f; moved() }) {
-        drawRect(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) }))
+        drawImage(HUES, dstSize = IntSize(size.width.toInt() + 1, size.height.toInt() + 1))
         val r = size.height / 2 - 3.dp.toPx()
         val at = Offset((h / 359f * size.width).coerceIn(size.height / 2, size.width - size.height / 2), size.height / 2)
         drawCircle(Color.hsv(h, 1f, 1f), r, at)
