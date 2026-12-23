@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class Trouble(val text: String) {
-  OFFLINE("No connection. Downloaded songs still play."), FORMAT("This file cannot be played."), SERVER("The server did not deliver this song."),
+  OFFLINE("No connection. Downloaded songs still play."), FORMAT("This file cannot be played."), SERVER("The server did not deliver this song."), STATION("This station does not answer."),
 }
 data class Signal(val mime: String?, val rate: Int, val channels: Int, val bitrate: Int)
 data class QueueItem(val key: String, val song: Song)

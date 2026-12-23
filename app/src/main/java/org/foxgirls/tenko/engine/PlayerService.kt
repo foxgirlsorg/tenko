@@ -355,7 +355,9 @@ class PlayerService : MediaLibraryService() {
 
     override fun onPlayerError(e: PlaybackException) {
       val offline = e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-      error = if (offline) Trouble.OFFLINE else if (e.errorCode in 3000..4999) Trouble.FORMAT else Trouble.SERVER
+      // A station has its own server, which can be gone while everything else is there.
+      val gone = player.currentMediaItem?.let(Queue::song)?.isRadio == true && getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != null
+      error = if (gone) Trouble.STATION else if (offline) Trouble.OFFLINE else if (e.errorCode in 3000..4999) Trouble.FORMAT else Trouble.SERVER
       failures++
       // One broken file should not end the evening. Without a connection, only a song that is on the phone can follow.
       val count = player.mediaItemCount
