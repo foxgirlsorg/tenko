@@ -160,14 +160,19 @@ private fun Shell() {
     // What lies behind the open player is not there for a screen reader either.
     SharedTransitionLayout((if (Ui.player) Modifier.clearAndSetSemantics {} else Modifier).padding(start = rail, end = if (wide) edgeRight else 0.dp)) {
       CompositionLocalProvider(LocalShared provides this) {
+        val uncover = slideInHorizontally(tween(TURN)) { -it / 4 } + fadeIn(tween(TURN), 0.45f)
+        val slideOff = slideOutHorizontally(tween(TURN)) { it }
         fun tab(e: NavBackStackEntry) = TABS.any { t -> e.destination.hasRoute(t.route::class) }
         NavHost(
           nav, HomeRoute, Modifier.fillMaxSize(),
           // A page lies on the one it came from. It slides in over it and off again, and both stay solid, so that they never show through each other.
           enterTransition = { if (tab(targetState)) fadeIn(tween(180, 60)) else slideInHorizontally(tween(TURN)) { it } },
           exitTransition = { if (tab(targetState)) fadeOut(tween(90)) else slideOutHorizontally(tween(TURN)) { -it / 4 } + fadeOut(tween(TURN), 0.45f) },
-          popEnterTransition = { if (tab(initialState)) fadeIn(tween(180, 60)) else slideInHorizontally(tween(TURN)) { -it / 4 } + fadeIn(tween(TURN), 0.45f) },
-          popExitTransition = { if (tab(initialState)) fadeOut(tween(90)) else slideOutHorizontally(tween(TURN)) { it } },
+          popEnterTransition = { if (tab(initialState)) fadeIn(tween(180, 60)) else uncover },
+          popExitTransition = { if (tab(initialState)) fadeOut(tween(90)) else slideOff },
+          // The same under the finger; without these the page would shrink into a loose card.
+          predictivePopEnterTransition = { _ -> if (tab(initialState)) fadeIn(tween(TURN)) else uncover },
+          predictivePopExitTransition = { _ -> if (tab(initialState)) fadeOut(tween(TURN)) else slideOff },
         ) {
           screen<HomeRoute> { Home() }
           screen<LibraryRoute> { LibraryScreen(it.toRoute<LibraryRoute>().tab) }
