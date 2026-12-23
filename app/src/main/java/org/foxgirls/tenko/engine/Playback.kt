@@ -72,7 +72,7 @@ object Playback {
   fun connect() = with {}
 
   /** More is not handed over at once: a queue of a few thousand songs lasts for days. */
-  private const val LIMIT = 3000
+  const val LIMIT = 3000
 
   fun play(songs: List<Song>, index: Int = 0, shuffle: Boolean = false) {
     if (songs.isEmpty()) return

@@ -223,7 +223,16 @@ fun LibraryScreen(first: String) {
   var tab by rememberSaveable { mutableStateOf(Shelfs.entries.find { it.name == first } ?: Shelfs.ALBUMS) }
   val n = library("counts") { counts() }.value ?: Library.Counts()
   Column(Modifier.fillMaxSize()) {
-    Title("Library") { LocalNav.current.let { nav -> IconButton(I.radio, "Radio stations") { nav.open(RadioRoute) } } }
+    val wide = isWide()
+    Title("Library") {
+      val nav = LocalNav.current
+      if (wide) {
+        IconButton(I.playback, "Play the whole library", enabled = n.songs > 0) { Actions.playLibrary(false) }
+        IconButton(I.shuffle, "Shuffle the whole library", enabled = n.songs > 0) { Actions.playLibrary(true) }
+      }
+      IconButton(I.radio, "Radio stations") { nav.open(RadioRoute) }
+    }
+    if (!wide) PlayRow(n.songs > 0, Modifier.padding(top = 2.dp, bottom = 8.dp), all = true) { Actions.playLibrary(it) }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
       for (t in Shelfs.entries) Chip(t.label, t == tab, detail = when (t) { Shelfs.ALBUMS -> n.albums; Shelfs.ARTISTS -> n.artists; Shelfs.SONGS -> n.songs; Shelfs.GENRES -> n.genres; Shelfs.STARRED -> n.starred; Shelfs.DOWNLOADS -> n.downloads }.let { "$it" }) { tab = t }
     }
@@ -329,8 +338,9 @@ private fun Songs(key: String, where: String, empty: (@Composable () -> Unit)?) 
   val list = rememberLazyListState()
   Column {
     if (selection.on) SelectionBar(selection, songs, false) else SortBar(sort.label, onSort = { sorting = true }) {
-      IconButton(I.shuffle, "Shuffle all", size = 18.dp) { Playback.play(songs, shuffle = true) }
-      IconButton(I.playback, "Play all", size = 18.dp) { Playback.play(songs) }
+      // The whole library has its own buttons above.
+      if (key != "all") IconButton(I.shuffle, "Shuffle all", size = 18.dp) { Playback.play(songs, shuffle = true) }
+      if (key != "all") IconButton(I.playback, "Play all", size = 18.dp) { Playback.play(songs) }
     }
     Box(Modifier.weight(1f)) {
       SongList(songs, selection, list, detail = { listOfNotNull(it.artist, it.album).joinToString(" · ") }, edge = if (songs.size >= 40 && (sort == SongSort.TITLE || sort == SongSort.ARTIST)) 12.dp else 0.dp)

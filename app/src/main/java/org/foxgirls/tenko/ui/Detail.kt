@@ -37,10 +37,12 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /** The two ways to start a list. */
 @Composable
-private fun PlayRow(songs: List<Song>, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
-  Button("Play", Modifier.weight(1f), enabled = songs.isNotEmpty()) { Playback.play(songs) }
-  Button("Shuffle", Modifier.weight(1f), Tone.SECONDARY, I.shuffle, enabled = songs.isNotEmpty()) { Playback.play(songs, shuffle = true) }
+fun PlayRow(any: Boolean, modifier: Modifier = Modifier, all: Boolean = false, play: (shuffle: Boolean) -> Unit) = Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
+  Button(if (all) "Play all" else "Play", Modifier.weight(1f), enabled = any) { play(false) }
+  Button(if (all) "Shuffle all" else "Shuffle", Modifier.weight(1f), Tone.SECONDARY, I.shuffle, enabled = any) { play(true) }
 }
+@Composable
+private fun PlayRow(songs: List<Song>, modifier: Modifier = Modifier) = PlayRow(songs.isNotEmpty(), modifier) { Playback.play(songs, shuffle = it) }
 
 @Composable
 private fun DownloadButton(songs: List<Song>) {

@@ -2,8 +2,10 @@ package org.foxgirls.tenko.engine
 
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import org.foxgirls.tenko.data.Library
 import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Song
+import org.foxgirls.tenko.data.SongQuery
 import org.foxgirls.tenko.data.count
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +47,14 @@ object Actions {
   }
 
   fun playAlbum(id: String, shuffle: Boolean = false) = run { Repo.library.albumSongs(id).let { main { Playback.play(it, 0, shuffle) } } }
+
+  /** Everything, artist by artist in the order of their albums, or in any order. */
+  fun playLibrary(shuffle: Boolean) = run {
+    val order = if (shuffle) "RANDOM()" else "b.artist COLLATE NOCASE, b.year, b.name COLLATE NOCASE, ${Library.IN_ALBUM}"
+    val songs = Repo.library.songs(SongQuery(order = order, limit = Playback.LIMIT, join = "LEFT JOIN albums b ON b.id = s.albumId"))
+    if (songs.isEmpty()) return@run Repo.say("There are no songs yet.")
+    main { Playback.play(songs, 0, shuffle) }
+  }
 
   /** The song, then others like it: the server's choice if it has one, otherwise from the same shelves here. */
   fun mix(seed: Song) = run {
