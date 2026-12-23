@@ -35,11 +35,15 @@ class MainActivity : ComponentActivity() {
       Playback.state.first { it.wanted }
       if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    if (savedInstanceState == null) Repo.refresh(false)
+    fresh = savedInstanceState == null
   }
+
+  private var fresh = false
 
   override fun onStart() {
     super.onStart()
+    Repo.opened(fresh)
+    fresh = false
     Playback.connect()
   }
 

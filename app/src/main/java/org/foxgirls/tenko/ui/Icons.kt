@@ -61,6 +61,7 @@ object I {
   val speed = L.lucide_ic_gauge
   val restore = L.lucide_ic_history
   val headphones = L.lucide_ic_headphones
+  val fresh = L.lucide_ic_disc_album
   val file = L.lucide_ic_file_input
 }
 

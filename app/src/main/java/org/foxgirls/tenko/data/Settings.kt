@@ -23,6 +23,10 @@ enum class GainMode(val label: String, val hint: String) {
 enum class HomeRow(val label: String) {
   SHELF("From the shelf"), MIXES("Mixes"), RECENT("Played lately"), ADDED("New in the library"), MOST("Played most"), FORGOTTEN("Not heard for a while"), SONGS("Your songs"),
 }
+/** When the app asks the server for new music by itself */
+enum class Check(val label: String, val hint: String) {
+  OPEN("Whenever the app is opened", "Also when you come back to it"), START("When the app starts", "Not when you come back to it"), NEVER("Never", "Only when you pull down the first screen or update by hand"),
+}
 enum class Swipe(val label: String) { NEXT("Play next"), LAST("Add to the queue"), STAR("Favourite"), NONE("Nothing") }
 
 /** [format] is raw for the original file. */
@@ -48,6 +52,7 @@ data class Settings(
   val albumFlip: Boolean = false,
   val searches: List<String> = emptyList(),
   val syncQueue: Boolean = true,
+  val check: Check = Check.OPEN,
 
   val wifi: Quality = Quality(),
   val mobile: Quality = Quality("mp3", 192),

@@ -105,6 +105,14 @@ object Repo {
     java.io.File(context.filesDir, "covers/$id").deleteRecursively()
   }
 
+  private var asked = 0L
+  /** The app came to the front; [fresh] when it was not there before. */
+  fun opened(fresh: Boolean) {
+    val now = android.os.SystemClock.elapsedRealtime()
+    val due = when (settings.check) { Check.OPEN -> fresh || now - asked > 60_000; Check.START -> fresh; Check.NEVER -> false }
+    if (due) { asked = now; refresh(false) }
+  }
+
   /** Brings the library up to date. Without a connection it simply stays as it is. */
   fun refresh(full: Boolean) {
     val s = _session.value ?: return
