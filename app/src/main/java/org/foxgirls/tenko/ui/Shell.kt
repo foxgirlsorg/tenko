@@ -95,7 +95,7 @@ val LocalChrome = compositionLocalOf { 0.dp }
 @OptIn(ExperimentalSharedTransitionApi::class) private val LocalShared = staticCompositionLocalOf<SharedTransitionScope?> { null }
 private val LocalScreen = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
-/** A cover that flies from a list to the screen of its album and back. The one on the [page] lies on top and fades, so that its obi comes and goes softly over the solid one of the list. */
+/** A cover that flies from a list to the screen of its album and back. The one on the [page] lies on top and fades, so that an obi in the list comes and goes softly. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 fun Modifier.flying(key: String, page: Boolean = false) = composed {
   val shared = LocalShared.current ?: return@composed this

@@ -83,7 +83,6 @@ fun AlbumScreen(id: String, tag: String) {
             translationY = y * 0.35f; alpha = 1 - (y / (size.toPx() * 1.1f)).coerceIn(0f, 1f)
           }.flying("$tag:$id", page = true)) {
             Cover(album.coverArt, Modifier.fillMaxSize(), large = true)
-            Obi(album.coverArt, album.name, if (album.year > 0) "${album.year}" else "", songs.firstOrNull()?.let(::quality).orEmpty())
           }
           @Composable fun About(modifier: Modifier, title: androidx.compose.ui.text.TextStyle) = Column(modifier) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -94,7 +93,7 @@ fun AlbumScreen(id: String, tag: String) {
               Heart(album.starred != null) { Actions.star("album", id, album.starred == null) }
               DownloadButton(songs)
             }
-            Text(listOfNotNull(album.genre, count(songs.size, "song"), length(songs.sumOf { it.duration })).joinToString(" · "), Modifier.padding(horizontal = 20.dp), style = T.small, color = c.soft)
+            Text(listOfNotNull(album.year.takeIf { it > 0 }?.toString(), album.genre, count(songs.size, "song"), length(songs.sumOf { it.duration }), songs.firstOrNull()?.let(::quality)?.replace('\n', ' ')?.takeIf { it.isNotBlank() }).joinToString(" · "), Modifier.padding(horizontal = 20.dp), style = T.small, color = c.soft)
             PlayRow(songs, Modifier.padding(top = 16.dp))
           }
           Column {

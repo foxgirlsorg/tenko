@@ -256,7 +256,6 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
       val rest by animateFloatAsState(if (p.wanted || wide) 1f else 0.94f, spring(0.7f, 300f), label = "rest")
       Box(Modifier.fillMaxSize().graphicsLayer { val k = mix(1f, rest, open()); scaleX = k; scaleY = k }) {
         Cover(s.coverArt, Modifier.fillMaxSize(), large = true, corner = if (wide) 0.dp else 4.dp)
-        Box(Modifier.fillMaxSize().then(late(0.35f, 0.85f))) { if (!s.isRadio) Obi(s.coverArt, s.title, if (s.year > 0) "${s.year}" else "", quality(s)) }
       }
     }
   }
@@ -331,7 +330,6 @@ private fun Fullscreen(p: PlayerState, song: Song) {
       if (words == null) Column(if (words == null && !wide) Modifier.fillMaxWidth() else Modifier.padding(start = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(side)) {
           Cover(song.coverArt, Modifier.fillMaxSize(), large = true)
-          if (!song.isRadio) Obi(song.coverArt, song.title, if (song.year > 0) "${song.year}" else "", quality(song))
         }
       }
       if (words != null) Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (wide) 40.dp else 0.dp)) { Lines(p, words, true, tap) }
