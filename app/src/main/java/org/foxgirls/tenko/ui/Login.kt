@@ -47,7 +47,7 @@ fun Login(adding: Boolean = false) {
   }
   Column(Modifier.fillMaxSize()) {
     if (adding) Title("Add a server", back = true)
-    Column(Modifier.fillMaxSize().then(if (adding) Modifier else Modifier.statusBarsPadding()).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = if (adding) LocalChrome.current + 20.dp else 40.dp).widthIn(max = 480.dp).align(Alignment.CenterHorizontally)) {
+    Column(Modifier.fillMaxSize().then(if (adding) Modifier else Modifier.statusBarsPadding()).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = if (adding) LocalChrome.current + 20.dp else 40.dp).wrapContentWidth().widthIn(max = 480.dp).fillMaxWidth()) {
       if (!adding) Column(Modifier.padding(top = 72.dp, bottom = 32.dp)) {
         Rise(0) { Text("Tenko", Modifier.semantics { heading() }, style = T.display.copy(fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(46f, androidx.compose.ui.unit.TextUnitType.Sp))) }
         Rise(1) { Text("Sign in to your Navidrome server to listen to your own records.", Modifier.padding(top = 8.dp), color = c.soft) }
