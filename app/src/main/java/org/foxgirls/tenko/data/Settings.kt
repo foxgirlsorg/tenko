@@ -32,9 +32,13 @@ enum class Swipe(val label: String) { NEXT("Play next"), LAST("Add to the queue"
 @Serializable data class Shown(val row: HomeRow, val on: Boolean = true)
 @Serializable data class Effects(val balance: Float = 0f, val mono: Boolean = false, val width: Float = 1f, val crossfeed: Float = 0f, val boost: Float = 0f, val limiter: Boolean = true)
 
+const val ACCENT = 0xDE6161
+
 @Serializable
 data class Settings(
   val look: Look = Look.SYSTEM,
+  /** RGB, for buttons, switches and progress */
+  val accent: Int = ACCENT,
   val coverColor: Boolean = true,
   val obi: Boolean = true,
   val home: List<Shown> = HomeRow.entries.map { Shown(it) },

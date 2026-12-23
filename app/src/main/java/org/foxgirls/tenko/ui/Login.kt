@@ -54,8 +54,8 @@ fun Login(adding: Boolean = false) {
       if (!adding) Column(Modifier.padding(top = 72.dp, bottom = 32.dp)) {
         Rise(0) {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.background(c.lamp, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 9.dp, vertical = 10.dp).clearAndSetSemantics {}) {
-              for (sign in listOf("天", "狐")) Text(sign, style = T.title.copy(fontWeight = FontWeight.Bold, localeList = JAPANESE), color = androidx.compose.ui.graphics.Color(0xFF141312))
+            Column(Modifier.background(c.primary, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 9.dp, vertical = 10.dp).clearAndSetSemantics {}) {
+              for (sign in listOf("天", "狐")) Text(sign, style = T.title.copy(fontWeight = FontWeight.Bold, localeList = JAPANESE), color = c.onPrimary)
             }
             Text("Tenko", Modifier.padding(start = 16.dp).semantics { heading() }, style = T.display.copy(fontSize = androidx.compose.ui.unit.TextUnit(40f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(46f, androidx.compose.ui.unit.TextUnitType.Sp)))
           }

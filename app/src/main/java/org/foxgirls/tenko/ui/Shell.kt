@@ -126,7 +126,7 @@ val MINI_HEIGHT = 62.dp
 @Composable
 fun Root() {
   val s by settings()
-  Theme(s.look) {
+  Theme(s.look, s.accent) {
     val session by Repo.session.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(c.background)) {
       androidx.compose.animation.Crossfade(session?.server?.id, animationSpec = tween(350), label = "session") { id -> if (id == null) Login() else key(id) { Shell() } }
@@ -219,6 +219,6 @@ private fun Notes(modifier: Modifier) {
   LaunchedEffect(Unit) { Repo.messages.collect { text = it; n++ } }
   LaunchedEffect(n) { if (n > 0) { shown = true; delay(2600L + text.length * 25); shown = false } }
   AnimatedVisibility(shown, modifier.navigationBarsPadding().imePadding().padding(bottom = (if (isWide()) 0.dp else TAB_HEIGHT) + MINI_HEIGHT + 20.dp, start = 20.dp, end = 20.dp), slideInVertically(settle()) { it } + fadeIn(), slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(160))) {
-    Box(Modifier.background(c.primary, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 11.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Text(text, color = c.onPrimary, style = T.strong) }
+    Box(Modifier.background(c.foreground, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 11.dp).semantics { liveRegion = LiveRegionMode.Polite }) { Text(text, color = c.background, style = T.strong) }
   }
 }

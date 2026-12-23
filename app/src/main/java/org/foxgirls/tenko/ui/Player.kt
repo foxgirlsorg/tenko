@@ -275,7 +275,7 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
     }
     Spacer(if (wide) Modifier.weight(1f) else Modifier.height(8.dp))
     SeekBar(p, ink)
-    Row(Modifier.fillMaxWidth().padding(vertical = if (wide) 4.dp else 14.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Buttons(p) }
+    Row(Modifier.fillMaxWidth().padding(vertical = if (wide) 4.dp else 14.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Buttons(p, ink) }
     if (wide) Spacer(Modifier.weight(1f))
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
       val hi = c.foreground
@@ -291,9 +291,9 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
 private val CONTROLS = 292.dp
 
 @Composable
-private fun Buttons(p: PlayerState) {
+private fun Buttons(p: PlayerState, color: Color) {
   SolidButton(Solid.previous, "Previous", size = 28.dp, box = 60.dp) { Playback.back() }
-  PlayButton(p.wanted, p.buffering && p.wanted, 72.dp, true) { Playback.toggle() }
+  PlayButton(p.wanted, p.buffering && p.wanted, 72.dp, true, color) { Playback.toggle() }
   SolidButton(Solid.next, "Next", size = 28.dp, box = 60.dp, enabled = p.index < p.count - 1 || p.repeat == 2) { Playback.skip() }
 }
 
@@ -348,11 +348,11 @@ private fun Fullscreen(p: PlayerState, song: Song) {
       Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.2f to ground, 1f to ground)).pointerInput(Unit) { detectTapGestures { touches++ } }.padding(top = if (wide) 36.dp else 60.dp, bottom = if (wide) 12.dp else 22.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
           Names(p, song, Modifier.weight(1f), T.section, T.body)
-          if (wide) Buttons(p)
+          if (wide) Buttons(p, ink)
           IconButton(I.unfull, "Leave full screen") { Ui.full = false }
         }
         SeekBar(p, ink)
-        if (!wide) Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Buttons(p) }
+        if (!wide) Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Buttons(p, ink) }
       }
     }
   }

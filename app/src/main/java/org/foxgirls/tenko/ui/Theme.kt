@@ -28,7 +28,7 @@ import org.foxgirls.tenko.data.Look
 data class Colors(
   val dark: Boolean, val background: Color, val foreground: Color, val card: Color, val popover: Color, val primary: Color, val onPrimary: Color,
   val secondary: Color, val muted: Color, val soft: Color, val destructive: Color, val border: Color, val input: Color, val ring: Color,
-  /** The one colour for data: progress, curves, the line being sung */
+  /** The accent where it is a line or a sign: progress, curves */
   val lamp: Color,
 )
 private val Night = Colors(
@@ -68,8 +68,13 @@ object T {
 fun isDark(look: Look) = when (look) { Look.SYSTEM -> isSystemInDarkTheme(); Look.LIGHT -> false; else -> true }
 
 @Composable
-fun Theme(look: Look, content: @Composable () -> Unit) {
-  val k = if (!isDark(look)) Day else if (look == Look.BLACK) Night.copy(background = Color.Black, card = Color(0xFF121110)) else Night
+fun Theme(look: Look, accent: Int, content: @Composable () -> Unit) {
+  val base = if (!isDark(look)) Day else if (look == Look.BLACK) Night.copy(background = Color.Black, card = Color(0xFF121110)) else Night
+  // A colour that would vanish on the ground is made lighter or darker, just enough.
+  val k = androidx.compose.runtime.remember(base, accent) {
+    val fill = Color(accent or 0xFF000000.toInt()).let { if (contrast(it, base.background) >= 3) it else readable(it, base.background, 3.0) }
+    base.copy(primary = fill, onPrimary = inkOn(fill), lamp = if (contrast(fill, base.background) >= 4.5) fill else readable(fill, base.background))
+  }
   val scheme = (if (k.dark) darkColorScheme() else lightColorScheme()).copy(
     primary = k.primary, onPrimary = k.onPrimary, background = k.background, onBackground = k.foreground, surface = k.background, onSurface = k.foreground,
     surfaceContainerLow = k.popover, surfaceContainer = k.popover, surfaceContainerHigh = k.popover, onSurfaceVariant = k.soft, outline = k.input, error = k.destructive,
@@ -79,14 +84,15 @@ fun Theme(look: Look, content: @Composable () -> Unit) {
   }
 }
 
-/** Moves the lightness until the colour stands out against [ground] by at least 4.5 to 1. */
-fun readable(color: Color, ground: Color): Color {
+fun contrast(a: Color, b: Color) = ColorUtils.calculateContrast(a.toArgb(), b.toArgb())
+/** Moves the lightness until the colour stands out against [ground] by at least [least] to 1. */
+fun readable(color: Color, ground: Color, least: Double = 4.5): Color {
   val hsl = FloatArray(3).also { ColorUtils.colorToHSL(color.toArgb(), it) }
   hsl[1] = minOf(hsl[1], 0.85f)
   val up = ColorUtils.calculateLuminance(ground.toArgb()) < 0.2
   repeat(41) {
     val x = ColorUtils.HSLToColor(hsl)
-    if (ColorUtils.calculateContrast(x, ground.toArgb()) >= 4.5) return Color(x)
+    if (ColorUtils.calculateContrast(x, ground.toArgb()) >= least) return Color(x)
     hsl[2] = (hsl[2] + if (up) 0.025f else -0.025f).coerceIn(0.03f, 0.97f)
   }
   return if (up) Color.White else Color.Black

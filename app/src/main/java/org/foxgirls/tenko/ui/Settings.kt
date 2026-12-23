@@ -153,8 +153,10 @@ private fun QualityPage() {
 private fun LookPage() {
   val s by settings()
   Look.entries.forEach { l -> Line(l.label, chosen = s.look == l) { change { it.copy(look = l) } } }
+  Heading("Accent colour")
+  Accent(s.accent)
   Heading("Covers")
-  Toggle("Colours from the cover", s.coverColor, "For the progress bar and the lyrics") { v -> change { it.copy(coverColor = v) } }
+  Toggle("Colours from the cover", s.coverColor, "The player takes them instead of the accent") { v -> change { it.copy(coverColor = v) } }
   Toggle("Obi", s.obi, "The paper band around a record, with its year and format") { v -> change { it.copy(obi = v) } }
   Row(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     val a = library("sample") { albums("a.coverArt IS NOT NULL", sort = AlbumSort.PLAYED, limit = 1).firstOrNull() }.value

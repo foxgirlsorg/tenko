@@ -172,7 +172,7 @@ fun Switch(on: Boolean) {
  * [onDone] runs after the finger has left.
  */
 @Composable
-fun Slider(value: Float, range: ClosedFloatingPointRange<Float>, step: Float, label: String, modifier: Modifier = Modifier, origin: Float = range.start, vertical: Boolean = false, format: (Float) -> String = { "$it" }, color: Color = c.foreground, onDone: (Float) -> Unit = {}, onChange: (Float) -> Unit) {
+fun Slider(value: Float, range: ClosedFloatingPointRange<Float>, step: Float, label: String, modifier: Modifier = Modifier, origin: Float = range.start, vertical: Boolean = false, format: (Float) -> String = { "$it" }, color: Color = c.primary, onDone: (Float) -> Unit = {}, onChange: (Float) -> Unit) {
   val haptic = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
   val span = range.endInclusive - range.start
@@ -330,9 +330,9 @@ fun PlayShape(playing: Boolean, size: Dp, color: Color = LocalContentColor.curre
 }
 
 @Composable
-fun PlayButton(playing: Boolean, buffering: Boolean, size: Dp, solid: Boolean, onClick: () -> Unit) {
-  val back = if (solid) c.primary else Color.Transparent
-  val ink = if (solid) c.onPrimary else c.foreground
+fun PlayButton(playing: Boolean, buffering: Boolean, size: Dp, solid: Boolean, color: Color = c.primary, onClick: () -> Unit) {
+  val back = if (solid) color else Color.Transparent
+  val ink = if (solid) inkOn(color) else c.foreground
   Box(Modifier.size(size).press(scale = 0.9f, label = if (playing) "Pause" else "Play", onClick = onClick).background(back, CircleShape), Alignment.Center) {
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(buffering) { slow = false; if (buffering) { delay(500); slow = true } }
