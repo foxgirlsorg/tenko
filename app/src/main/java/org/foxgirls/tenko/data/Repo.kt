@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 /** The signed-in server with its library. */
 class Session(val server: Server, val library: Library) { val api = Api(server) }
 
-data class SyncState(val running: Boolean = false, val songs: Int = 0, val total: Int = 0, val offline: Boolean = false, val error: String? = null)
+data class SyncState(val running: Boolean = false, val at: Progress = Progress(), val offline: Boolean = false, val error: String? = null)
 
 /** What the whole app shares: accounts, the library and settings. Set up once, by whichever part starts first. */
 object Repo {
@@ -123,7 +123,7 @@ object Repo {
     _sync.value = SyncState(running = true)
     scope.launch {
       val end = try {
-        s.library.sync(s.api, full) { n, total -> _sync.update { it.copy(songs = n, total = total) } }
+        s.library.sync(s.api, full) { p -> _sync.update { it.copy(at = p) } }
         org.foxgirls.tenko.engine.Scrobbler.flush()
         SyncState()
       } catch (e: IOException) { SyncState(offline = true) } catch (e: Exception) { SyncState(error = e.message ?: "The library could not be read.") }

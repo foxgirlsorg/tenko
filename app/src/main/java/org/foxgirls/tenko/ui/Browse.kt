@@ -157,11 +157,8 @@ private fun FirstSync() {
   val hidden by library("off") { off.isNotEmpty() }
   if (hidden == true) return Empty("Nothing in the chosen libraries", "Others are switched off.", action = "Libraries") { Ui.libraries = true }
   Column(Modifier.fillMaxWidth().padding(20.dp, 24.dp)) {
-    if (sync.running) {
-      Text("Copying your library", style = T.section)
-      Text("Only the names, so that searching and browsing work without a connection.", Modifier.padding(top = 4.dp), color = c.soft)
-      Row(Modifier.padding(top = 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Spinner(c.lamp); Text(if (sync.songs == 0) "Asking the server" else "${count(sync.songs, "song")} of ${sync.total}", style = T.figures) }
-    } else Empty(if (sync.offline) "No connection" else "Nothing here yet", if (sync.offline) "The library is copied as soon as the server answers." else sync.error ?: "The server has no music, or has not scanned it yet.", action = "Try again") { Repo.refresh(true) }
+    if (sync.running) Box(Modifier.fillMaxWidth().padding(vertical = 60.dp), Alignment.Center) { Spinner(c.lamp) }
+    else Empty(if (sync.offline) "No connection" else "Nothing here yet", if (sync.offline) "The library is copied as soon as the server answers." else sync.error ?: "The server has no music, or has not scanned it yet.", action = "Try again") { Repo.refresh(true) }
   }
 }
 

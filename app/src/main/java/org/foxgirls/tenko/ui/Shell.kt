@@ -137,7 +137,7 @@ fun Root() {
   Theme(s.look, s.accent) {
     val session by Repo.session.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(c.background)) {
-      androidx.compose.animation.Crossfade(session?.server?.id, animationSpec = tween(350), label = "session") { id -> if (id == null) Login() else key(id) { Shell() } }
+      androidx.compose.animation.Crossfade(session?.server?.id, animationSpec = tween(350), label = "session") { id -> if (id == null) Login() else key(id) { Arrive { Shell() } } }
       Notes(Modifier.align(Alignment.BottomCenter))
     }
   }

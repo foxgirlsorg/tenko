@@ -57,7 +57,7 @@ private fun Overview() {
   val at by library("synced") { meta("synced")?.toLongOrNull() }
   fun go(page: String) = nav.open(SettingsRoute(page))
   Line(session?.server?.name.orEmpty(), hint = "Signed in as ${session?.server?.user}", icon = I.server) { go("servers") }
-  Line("Update the library", hint = when { sync.running -> if (sync.songs > 0) "${count(sync.songs, "song")} so far" else "Asking the server"; sync.offline -> "No connection"; sync.error != null -> sync.error; else -> "${count(counts?.songs ?: 0, "song")}, copied ${ago(iso(at ?: 0)).lowercase()}" }, icon = I.sync, right = { if (sync.running) Spinner(size = 18.dp) }) { Repo.refresh(true) }
+  Line("Update the library", hint = when { sync.running -> if (sync.at.songs > 0) "${count(sync.at.songs, "song")} so far" else "Asking the server"; sync.offline -> "No connection"; sync.error != null -> sync.error; else -> "${count(counts?.songs ?: 0, "song")}, copied ${ago(iso(at ?: 0)).lowercase()}" }, icon = I.sync, right = { if (sync.running) Spinner(size = 18.dp) }) { Repo.refresh(true) }
   var picking by remember { mutableStateOf(false) }
   Line("Look for new music", hint = s.check.label, icon = I.fresh) { picking = true }
   if (picking) Choice("Look for new music", Check.entries.map { Triple(it, it.label, it.hint) }, s.check, { picking = false }) { v -> change { it.copy(check = v) } }

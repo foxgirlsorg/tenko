@@ -12,6 +12,12 @@ data class SongQuery(val where: String = "1", val args: List<Any> = emptyList(),
   /** Also from the libraries that are switched off */
   val every: Boolean = false)
 
+/** How far a copy is: first the songs, then the albums, at last artists and playlists. */
+data class Progress(val songs: Int = 0, val total: Int = 0, val albums: Int = 0, val allAlbums: Int = 0, val last: Boolean = false) {
+  /** The songs are most of the work. */
+  val part get() = if (last) 0.97f else 0.8f * songs / maxOf(total, 1) + 0.15f * albums / maxOf(allAlbums, 1)
+}
+
 /** One of the libraries on the server. */
 data class Folder(val id: String, val name: String, val on: Boolean, val songs: Int)
 
@@ -102,7 +108,7 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
   // Copying
 
   /** Without a new scan on the server only favourites and playlists are read again. Returns whether everything was. */
-  fun sync(api: Api, full: Boolean, stamp: Long = System.currentTimeMillis(), report: (Int, Int) -> Unit = { _, _ -> }): Boolean {
+  fun sync(api: Api, full: Boolean, stamp: Long = System.currentTimeMillis(), report: (Progress) -> Unit = {}): Boolean {
     val scan = api.scan()
     val folders = api.folders()
     val mark = "${scan.lastScan}/${scan.count}/${folders.keys.sorted().joinToString(",")}"
@@ -111,18 +117,26 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
     if (whole) {
       // The server does not say which library a song is from, so each is asked for alone. Servers with only one may not know the question.
       val several = folders.size > 1
-      var before = 0
-      for (f in folders.keys.ifEmpty { setOf(null) }) {
-        val ask = f.takeIf { several }
-        var here = 0
-        pages({ api.songPage(it, PAGE, ask) }) { page, n ->
+      var p = Progress()
+      fun tell(next: Progress) { p = next; report(next) }
+      val parts = folders.keys.ifEmpty { setOf(null) }
+      for (f in parts) {
+        val before = p.songs
+        pages({ api.songPage(it, PAGE, f.takeIf { several }) }) { page, n ->
           run(PUT_SONGS, stamp, page.toString(), f)
-          here = n
-          report(before + n, maxOf(scan.count.toInt(), before + n))
+          tell(Progress(before + n, maxOf(scan.count.toInt(), before + n)))
         }
-        before += here
-        pages({ api.albumPage(it, PAGE, ask) }) { page, _ -> run(PUT_ALBUMS, stamp, page.toString(), f) }
       }
+      val albums = all("SELECT COUNT(DISTINCT albumId) FROM songs WHERE seen = ?", listOf(stamp)) { it.num(0) }.first()
+      tell(p.copy(total = p.songs, allAlbums = albums))
+      for (f in parts) {
+        val before = p.albums
+        pages({ api.albumPage(it, PAGE, f.takeIf { several }) }) { page, n ->
+          run(PUT_ALBUMS, stamp, page.toString(), f)
+          tell(p.copy(albums = before + n, allAlbums = maxOf(albums, before + n)))
+        }
+      }
+      tell(p.copy(last = true))
       run(PUT_ARTISTS, stamp, api.allArtists().toString())
       val artists = if (several) folders.keys.associateWith { api.artistsIn(it).toString() } else emptyMap()
       transaction {
@@ -225,6 +239,9 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
     }
 
   data class Counts(val albums: Int = 0, val artists: Int = 0, val songs: Int = 0, val genres: Int = 0, val starred: Int = 0, val downloads: Int = 0)
+  /** Covers of different albums, also while they are still being copied. */
+  fun someCovers(limit: Int): List<String> = all("SELECT MIN(coverArt) FROM songs WHERE coverArt IS NOT NULL AND albumId IS NOT NULL GROUP BY albumId ORDER BY RANDOM() LIMIT $limit") { it.getText(0) }
+
   fun counts(every: Boolean = false): Counts {
     val on = if (every) "1" else shown("lib")
     val artist = if (every) "1" else artistShown()
