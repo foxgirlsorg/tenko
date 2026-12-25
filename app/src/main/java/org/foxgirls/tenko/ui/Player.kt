@@ -361,9 +361,9 @@ private fun Names(p: PlayerState, song: Song, modifier: Modifier, title: android
   val nav = LocalNav.current
   AnimatedContent(song, modifier, { fadeIn(tween(240, 60)) togetherWith fadeOut(tween(120)) using SizeTransform(false) }, contentKey = { it.id }, label = "names") { s ->
     Column {
-      Text(s.title, style = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(s.title, if (s.albumId != null) Modifier.press(scale = 0.98f) { Ui.player = false; Ui.full = false; nav.open(AlbumRoute(s.albumId)) } else Modifier, style = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Text(
-        p.streamTitle ?: s.artist.orEmpty(), Modifier.then(if (s.artistId != null) Modifier.press(scale = 0.98f) { Ui.player = false; nav.open(ArtistRoute(s.artistId)) } else Modifier),
+        p.streamTitle ?: s.artist.orEmpty(), Modifier.then(if (s.artistId != null) Modifier.press(scale = 0.98f) { Ui.player = false; Ui.full = false; nav.open(ArtistRoute(s.artistId)) } else Modifier),
         style = small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
       )
     }
