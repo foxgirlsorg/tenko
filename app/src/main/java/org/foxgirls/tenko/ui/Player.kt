@@ -449,10 +449,12 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
   LazyColumn(Modifier.fillMaxSize().then(fade), list, PaddingValues(start = 24.dp, end = 24.dp, top = 28.dp, bottom = maxHeight * 0.5f)) {
     itemsIndexed(l.lines) { i, x ->
       val lit by animateFloatAsState(if (!l.synced) 0.6f else if (i == line) 1f else 0f, tween(260), label = "line")
+      // The further from the line that is sung, the softer. Sharp again while someone looks through them.
+      val soft by animateFloatAsState(if (!l.synced || free || line < 0) 0f else minOf(kotlin.math.abs(i - line), 4) * 0.8f, tween(320), label = "soft")
       val ink = if (l.synced) c.foreground.copy(alpha = mix(if (i < line) 0.28f else 0.42f, 1f, lit)) else c.foreground.copy(alpha = 0.9f)
       Text(
         x.value.ifBlank { "♪" }, Modifier.fillMaxWidth().then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else if (x.start != null && p.seekable) Modifier.press(scale = 0.98f) { free = false; Playback.seek(x.start) } else Modifier).padding(vertical = if (large) 11.dp else 8.dp)
-          .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f) },
+          .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null },
         style = type, color = ink,
       )
     }
