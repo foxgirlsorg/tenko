@@ -17,3 +17,4 @@ CLAUDE*
 /.taste-skill*
 *.jks
 signing.properties
+*.idsig
