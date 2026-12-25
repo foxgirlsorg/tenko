@@ -73,7 +73,7 @@ fun AlbumScreen(id: String, tag: String) {
   Box(Modifier.fillMaxSize()) {
     if (album != null) LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = LocalChrome.current + 12.dp)) {
       item("head") {
-        BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp)) {
+        Box { Backdrop(album.coverArt, Modifier.matchParentSize()); BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp)) {
           val size = minOf(maxWidth - 40.dp, 380.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.55f).dp)
           @Composable fun Sleeve(modifier: Modifier) = Box(modifier.requiredSize(size).graphicsLayer {
             // It sinks a little slower than the page
@@ -100,7 +100,7 @@ fun AlbumScreen(id: String, tag: String) {
             notes.data?.firstOrNull()?.let { Prose(it, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) }
             Spacer(Modifier.height(12.dp))
           }
-        }
+        } }
       }
       if (discs > 1) songs.withIndex().groupBy { it.value.discNumber }.forEach { (d, part) ->
         item("disc$d") { Heading("Disc $d") }
@@ -141,7 +141,7 @@ fun ArtistScreen(id: String, tag: String) {
   Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = LocalChrome.current + 12.dp)) {
       item("head") {
-        Column(Modifier.statusBarsPadding().padding(top = 60.dp)) {
+        Box { Backdrop(artist?.coverArt ?: albums.firstOrNull()?.coverArt, Modifier.matchParentSize()); Column(Modifier.statusBarsPadding().padding(top = 60.dp)) {
           Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(artist?.coverArt ?: albums.firstOrNull()?.coverArt, Modifier.size(112.dp).flying("$tag:$id", page = true), round = true)
             Column(Modifier.weight(1f).padding(start = 18.dp)) {
@@ -151,7 +151,7 @@ fun ArtistScreen(id: String, tag: String) {
           }
           PlayRow(songs, Modifier.padding(top = 20.dp))
           plain(info.data?.biography)?.let { Prose(it, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) }
-        }
+        } }
       }
       if (best.isNotEmpty()) {
         item("top") { Heading(if (heard.isNullOrEmpty()) "Songs" else "Top songs") }
@@ -215,7 +215,7 @@ fun PlaylistScreen(id: String, tag: String) {
   Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = LocalChrome.current + 12.dp)) {
       item("head") {
-        Column(Modifier.statusBarsPadding().padding(top = 60.dp, bottom = 12.dp)) {
+        Box { Backdrop(p?.coverArt, Modifier.matchParentSize()); Column(Modifier.statusBarsPadding().padding(top = 60.dp, bottom = 12.dp)) {
           Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(p?.coverArt, Modifier.size(128.dp).flying("$tag:$id", page = true))
             Column(Modifier.weight(1f).padding(start = 18.dp)) {
@@ -226,7 +226,7 @@ fun PlaylistScreen(id: String, tag: String) {
           }
           if (!p?.comment.isNullOrBlank()) Prose(p!!.comment!!, Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp))
           PlayRow(songs, Modifier.padding(top = 18.dp))
-        }
+        } }
       }
       if (stored?.isEmpty() == true) item("none") { Empty("Nothing in here yet", "Add songs from their menu, or mark several and use the plus.") }
       itemsIndexed(rows, key = { _, r -> r.index }) { i, r ->

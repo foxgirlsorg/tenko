@@ -324,6 +324,7 @@ private fun Fullscreen(p: PlayerState, song: Song) {
   val r by remote("lyrics", song.id) { if (song.isRadio) emptyList() else listOfNotNull(lyrics(song.id)) }
   val words = r.data?.firstOrNull()
   BoxWithConstraints(Modifier.fillMaxSize().keepScreenOn().background(ground).pointerInput(Unit) { detectTapGestures { tap() } }.semantics { onClick("Show the controls") { shown = true; touches++; true } }) {
+    Backdrop(song.coverArt, Modifier.matchParentSize(), 0.7f, fade = false)
     val wide = maxWidth > maxHeight
     val side = minOf(maxWidth, maxHeight) - if (wide) 64.dp else 48.dp
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
