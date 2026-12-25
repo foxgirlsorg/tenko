@@ -143,7 +143,7 @@ fun ArtistScreen(id: String, tag: String) {
       item("head") {
         Column(Modifier.statusBarsPadding().padding(top = 60.dp)) {
           Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(artist?.coverArt ?: albums.firstOrNull()?.coverArt, Modifier.size(112.dp).flying("$tag:$id", page = true), large = true, round = true)
+            Cover(artist?.coverArt ?: albums.firstOrNull()?.coverArt, Modifier.size(112.dp).flying("$tag:$id", page = true), round = true)
             Column(Modifier.weight(1f).padding(start = 18.dp)) {
               Text(name, Modifier.semantics { heading() }, style = T.display, maxLines = 3, overflow = TextOverflow.Ellipsis)
               Text("${count(albums.size, "album")}, ${count(songs.size, "song")}", style = T.small, color = c.soft)
@@ -217,7 +217,7 @@ fun PlaylistScreen(id: String, tag: String) {
       item("head") {
         Column(Modifier.statusBarsPadding().padding(top = 60.dp, bottom = 12.dp)) {
           Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(p?.coverArt, Modifier.size(128.dp).flying("$tag:$id", page = true), large = true)
+            Cover(p?.coverArt, Modifier.size(128.dp).flying("$tag:$id", page = true))
             Column(Modifier.weight(1f).padding(start = 18.dp)) {
               Text(p?.name.orEmpty(), Modifier.semantics { heading() }, style = T.title, maxLines = 3, overflow = TextOverflow.Ellipsis)
               Text("${count(songs.size, "song")}, ${length(songs.sumOf { it.duration })}", style = T.small, color = c.soft)

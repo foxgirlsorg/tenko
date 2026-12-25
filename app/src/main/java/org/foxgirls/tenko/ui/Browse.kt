@@ -177,7 +177,7 @@ private fun Shelf(albums: List<Album>) {
         Column(Modifier.press(onLong = { menuFor { albumSongs(a.id) } }) { nav.open(AlbumRoute(a.id, "shelf")) }) {
           Box(Modifier.size(size).graphicsLayer { val k = 1 - 0.06f * off(); scaleX = k; scaleY = k; alpha = 1 - 0.35f * off() }) {
             Box(Modifier.flying("shelf:${a.id}")) {
-              Cover(a.coverArt, Modifier.fillMaxSize(), large = true)
+              Cover(a.coverArt, Modifier.fillMaxSize())
               Obi(a.coverArt, a.name, if (a.year > 0) "${a.year}" else "", a.suffix?.uppercase().orEmpty())
             }
             Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) { PlayButton(false, false, 48.dp, true) { Actions.playAlbum(a.id) } }

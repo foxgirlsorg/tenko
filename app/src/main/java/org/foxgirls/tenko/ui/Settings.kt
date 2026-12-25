@@ -163,7 +163,7 @@ private fun LookPage() {
   Toggle("Obi", s.obi, "The paper band around the records at the top of the first screen") { v -> change { it.copy(obi = v) } }
   Row(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     val a = library("sample") { albums("a.coverArt IS NOT NULL", sort = AlbumSort.PLAYED, limit = 1).firstOrNull() }.value
-    if (a != null) Box(Modifier.size(200.dp)) { Cover(a.coverArt, Modifier.fillMaxSize(), large = true); Obi(a.coverArt, a.name, if (a.year > 0) "${a.year}" else "", a.suffix?.uppercase().orEmpty()) }
+    if (a != null) Box(Modifier.size(200.dp)) { Cover(a.coverArt, Modifier.fillMaxSize()); Obi(a.coverArt, a.name, if (a.year > 0) "${a.year}" else "", a.suffix?.uppercase().orEmpty()) }
   }
 }
 

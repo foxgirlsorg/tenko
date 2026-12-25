@@ -273,7 +273,7 @@ object Covers {
           val tmp = File(f.path + ".part")
           c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
           if (!tmp.renameTo(f)) throw FileNotFoundException(cover)
-        } finally { c.disconnect() }
+        } catch (e: Exception) { c.disconnect(); throw e } // Otherwise the connection stays open for the next cover.
       } catch (e: Exception) {
         val other = at(if (size == "s") "l" else "s")
         if (other.length() > 0) return other

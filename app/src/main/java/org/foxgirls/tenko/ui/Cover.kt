@@ -30,7 +30,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
-/** Covers come from the phone's own store, which fetches what is missing. That way they are there offline too. */
+/** Covers come from the phone's own store, which fetches what is missing. That way they are there offline too.
+ * The large size is only for the player and for an album that was opened: servers take long to make it. */
 @Composable
 fun Cover(id: String?, modifier: Modifier = Modifier, large: Boolean = false, round: Boolean = false, corner: Dp = 4.dp) {
   val uri = remember(id, large) { Covers.uri(id, if (large) "l" else "s") }
