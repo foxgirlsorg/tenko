@@ -9,6 +9,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Song
+import org.foxgirls.tenko.data.allowed
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,16 +75,19 @@ object Playback {
   /** More is not handed over at once: a queue of a few thousand songs lasts for days. */
   const val LIMIT = 3000
 
-  fun play(songs: List<Song>, index: Int = 0, shuffle: Boolean = false) {
-    if (songs.isEmpty()) return
+  /** [tapped] when the song at [index] is the one that was asked for, which plays even if its artist is blocked. */
+  fun play(all: List<Song>, index: Int = 0, shuffle: Boolean = false, tapped: Boolean = false) {
+    if (all.isEmpty()) return
+    val (songs, at) = allowed(all, if (tapped && !shuffle) index else -1, Repo.blocked.value::song)
+    val index = if (tapped) maxOf(at, 0) else 0
     val from = if (songs.size > LIMIT && !shuffle) (index - 200).coerceIn(0, songs.size - LIMIT) else 0
     val list = if (songs.size <= LIMIT) songs else if (shuffle) songs.shuffled().take(LIMIT) else songs.subList(from, from + LIMIT)
     with { it.start(list, if (shuffle) -1 else index - from, 0, shuffle, true) }
   }
-  fun resume(songs: List<Song>, index: Int, position: Long) = with { it.start(songs, index, position, false, false) }
+  fun resume(songs: List<Song>, index: Int, position: Long, play: Boolean = false) = with { it.start(songs, index, position, false, play) }
   fun add(songs: List<Song>, next: Boolean) = with { s ->
     val empty = s.player.mediaItemCount == 0
-    Queue.add(s.player, songs, next)
+    Queue.add(s.player, allowed(songs, -1, Repo.blocked.value::song).first, next)
     if (empty) s.player.prepare()
   }
   fun toggle() = with { it.toggle() }

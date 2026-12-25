@@ -1,5 +1,7 @@
 package org.foxgirls.tenko.ui
 
+import org.foxgirls.tenko.data.UpdateStep
+import org.foxgirls.tenko.data.Update
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -69,6 +71,17 @@ private fun Overview() {
   Line("First screen", hint = "Which rows it has, and their order", icon = I.home) { go("home") }
   Spacer(Modifier.height(14.dp))
   Line("Restore the queue from the server", hint = "What another player left there", icon = I.restore) { Actions.restoreQueue() }
+  val update by Update.state.collectAsStateWithLifecycle()
+  val found = update.release
+  Line(if (found != null) "Get Tenko ${found.version}" else "Look for a new Tenko", hint = when (update.step) {
+    UpdateStep.CHECKING -> "Asking GitHub"
+    UpdateStep.CURRENT -> "This is the newest"
+    UpdateStep.NONE -> "No releases published yet"
+    UpdateStep.LOADING -> "Downloading"
+    UpdateStep.FAILED -> "GitHub cannot be reached"
+    else -> null
+  }, icon = I.sync, right = { if (update.step == UpdateStep.CHECKING || update.step == UpdateStep.LOADING) Spinner(size = 18.dp) }) { if (found != null) Update.install() else Update.check() }
+  Toggle("Look for updates by itself", s.updates, "Once a day, on GitHub") { v -> change { it.copy(updates = v) } }
   Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
     Text("Tenko 天狐 ${BuildConfig.VERSION_NAME}", style = T.small.copy(localeList = JAPANESE), color = c.soft)
     Text("The heavenly fox, which a fox becomes after a thousand years.", style = T.small, color = c.soft)

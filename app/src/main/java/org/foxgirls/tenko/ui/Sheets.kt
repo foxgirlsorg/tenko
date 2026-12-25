@@ -1,5 +1,6 @@
 package org.foxgirls.tenko.ui
 
+import androidx.compose.runtime.collectAsState
 import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -106,6 +107,7 @@ fun Sheets() {
   if (Ui.sleep) SleepSheet()
   if (Ui.speed) SpeedSheet()
   if (Ui.libraries) LibrariesSheet()
+  if (Ui.devices) DevicesSheet()
 }
 
 @Composable
@@ -163,6 +165,8 @@ private fun Tools(close: Close) {
   val p by player()
   val s by settings()
   val sleeping = p.sleepAt > 0 || p.sleepAfterTrack
+  val online = org.foxgirls.tenko.engine.Connect.state.collectAsState().value.online
+  val connect = org.foxgirls.tenko.data.Feature.CONNECT in Repo.features.collectAsState().value
   Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
     @Composable fun Tool(icon: Int, name: String, now: String?, act: () -> Unit) = Column(Modifier.weight(1f).press { close(act) }.padding(vertical = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
       Ico(icon, color = if (now != null) c.foreground else c.soft)
@@ -172,7 +176,8 @@ private fun Tools(close: Close) {
     Tool(I.eq, "Equalizer", if (s.eqOn) "On" else null) { Ui.player = false; nav.open(EqRoute) }
     Tool(I.moon, "Sleep timer", if (p.sleepAfterTrack) "After this" else if (sleeping) "${maxOf(1, (p.sleepAt - System.currentTimeMillis() + 59_999) / 60_000)} min" else null) { Ui.sleep = true }
     Tool(I.speed, "Speed", if (p.speed != 1f) "${p.speed}×" else "Normal") { Ui.speed = true }
-    Tool(I.cast, "Cast", if (p.casting) "On" else null) { castDialog(context, p.casting) }
+    if (connect) Tool(I.cast, "Devices", if (p.casting) "Casting" else if (online) "Connect" else null) { Ui.devices = true }
+    else Tool(I.cast, "Cast", if (p.casting) "On" else null) { castDialog(context, p.casting) }
   }
 }
 

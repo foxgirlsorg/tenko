@@ -105,6 +105,7 @@ class PlayerService : MediaLibraryService() {
     getSystemService(AudioManager::class.java).registerAudioDeviceCallback(devices, handler)
     getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, handler)
     instance = this
+    Connect.start()
     applyConfig()
     Queue.restore(player)
     refresh()

@@ -15,6 +15,7 @@ import androidx.media3.session.SessionResult
 import org.foxgirls.tenko.data.Album
 import org.foxgirls.tenko.data.AlbumSort
 import org.foxgirls.tenko.data.Repo
+import org.foxgirls.tenko.data.allowed
 import org.foxgirls.tenko.data.Song
 import org.foxgirls.tenko.data.SongQuery
 import org.foxgirls.tenko.data.count
@@ -116,8 +117,10 @@ class Browse(private val service: PlayerService) : MediaLibrarySession.Callback 
       else -> null
     }
     if (parent == null) return@later MediaItemsWithStartPosition(resolve(items), startIndex, startPositionMs)
-    val list = songs(parent)
-    val at = list.indexOfFirst { it.id == id.substringAfterLast('|') }.coerceAtLeast(0)
+    val found = songs(parent)
+    val picked = found.indexOfFirst { it.id == id.substringAfterLast('|') }
+    val (list, kept) = allowed(found, picked, Repo.blocked.value::song)
+    val at = kept.coerceAtLeast(0)
     Queue.shuffled = false
     MediaItemsWithStartPosition(list.mapIndexed { i, s -> Queue.item(s, i.toDouble()) }, at, startPositionMs)
   }

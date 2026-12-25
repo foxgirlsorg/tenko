@@ -1,5 +1,8 @@
 package org.foxgirls.tenko.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.foxgirls.tenko.data.Repo
+import org.foxgirls.tenko.data.Feature
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -121,7 +124,7 @@ fun AlbumScreen(id: String, tag: String) {
 
 @Composable
 private fun AlbumSong(songs: List<Song>, i: Int, s: Song, album: Album, selection: Selection) =
-  SongRow(s, number = s.track, marked = if (selection.on) i in selection.rows else null, detail = if (s.artist == album.artist) s.artist.orEmpty() else s.artist, onLong = { selection.flip(i) }) { if (selection.on) selection.flip(i) else Playback.play(songs, i) }
+  SongRow(s, number = s.track, marked = if (selection.on) i in selection.rows else null, detail = if (s.artist == album.artist) s.artist.orEmpty() else s.artist, onLong = { selection.flip(i) }) { if (selection.on) selection.flip(i) else Playback.play(songs, i, tapped = true) }
 
 @Composable
 fun ArtistScreen(id: String, tag: String) {
@@ -150,12 +153,16 @@ fun ArtistScreen(id: String, tag: String) {
             }
           }
           PlayRow(songs, Modifier.padding(top = 20.dp))
+          if (Feature.BLOCKED in Repo.features.collectAsStateWithLifecycle().value) {
+            val off = blocked().artist(id)
+            Button(if (off) "Allow this artist" else "Don't play this artist", Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp), Tone.GHOST) { Actions.block(id, !off) }
+          }
           plain(info.data?.biography)?.let { Prose(it, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) }
         } }
       }
       if (best.isNotEmpty()) {
         item("top") { Heading(if (heard.isNullOrEmpty()) "Songs" else "Top songs") }
-        itemsIndexed(best.take(5), key = { i, s -> "${s.id}#$i" }) { i, s -> SongRow(s, detail = s.album.orEmpty()) { Playback.play(best, i) } }
+        itemsIndexed(best.take(5), key = { i, s -> "${s.id}#$i" }) { i, s -> SongRow(s, detail = s.album.orEmpty()) { Playback.play(best, i, tapped = true) } }
       }
       if (albums.isNotEmpty()) item("albums") { Heading("Albums"); Tiles(albums, "artist") }
       also?.takeIf { it.isNotEmpty() }?.let { item("also") { Heading("Appears on"); Tiles(it, "also") } }

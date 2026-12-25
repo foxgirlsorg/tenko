@@ -506,7 +506,7 @@ private fun QueuePane(p: PlayerState, ground: Color) {
 
 @Composable
 private fun QueueRow(s: Song, here: Boolean, playing: Boolean, onClick: () -> Unit, onMenu: () -> Unit, handle: @Composable () -> Unit) =
-  Row(Modifier.fillMaxWidth().press(scale = 0.985f, onLong = onMenu, onClick = onClick).height(58.dp).padding(start = 24.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+  Row(Modifier.fillMaxWidth().dimmed(blocked().song(s)).press(scale = 0.985f, onLong = onMenu, onClick = onClick).height(58.dp).padding(start = 24.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
     Cover(s.coverArt, Modifier.size(42.dp))
     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
       Text(s.title, style = T.body.copy(fontWeight = if (here) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)

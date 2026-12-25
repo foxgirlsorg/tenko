@@ -37,6 +37,20 @@ object Actions {
     try { Repo.api.rate(id, rating) } catch (e: Exception) { write(before); throw e }
   }
 
+  /** Shows the change at once and takes it back when the server refuses. */
+  fun block(artist: String, on: Boolean) = run {
+    val session = Repo.session.value ?: return@run
+    val before = Repo.blocked.value.artists
+    Repo.block(session, if (on) before + artist else before - artist)
+    try { Repo.block(session, session.api.setArtistBlocked(artist, on)) } catch (e: Exception) { Repo.block(session, before); throw e }
+    // Their songs leave the queue, except the one that is playing.
+    if (on) main {
+      val blocked = Repo.blocked.value
+      val current = Playback.state.value.key
+      Playback.remove(Playback.queue.value.filter { it.key != current && blocked.song(it.song) }.mapTo(HashSet()) { it.key })
+    }
+  }
+
   fun queueNext(songs: List<Song>) {
     Playback.add(songs, true)
     Repo.say(if (songs.size == 1) "Next: ${songs[0].title}" else "${count(songs.size, "song")} play next")
@@ -60,7 +74,7 @@ object Actions {
   fun mix(seed: Song) = run {
     val found = runCatching { Repo.api.similar(seed.id) }.getOrDefault(emptyList()).filter { it.id != seed.id }.let(Repo.library::shown)
     val rest = if (found.size >= 5) found else Repo.library.mixFrom(seed)
-    main { Playback.play(listOf(seed) + rest) }
+    main { Playback.play(listOf(seed) + rest, tapped = true) }
     Repo.say("Mix from ${seed.title}")
   }
 

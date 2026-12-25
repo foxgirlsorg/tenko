@@ -208,6 +208,13 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
       )
     }
 
+  /** The songs that credit one of these artists, as their own or as the album's. */
+  fun songsOf(artists: Collection<String>): Set<String> {
+    if (artists.isEmpty()) return emptySet()
+    fun credit(path: String) = "EXISTS (SELECT 1 FROM json_each(s.json, '\$.$path') c WHERE json_extract(c.value, '\$.id') IN (SELECT value FROM json_each(?1)))"
+    return all("SELECT s.id FROM songs s WHERE s.artistId IN (SELECT value FROM json_each(?1)) OR ${credit("artists")} OR ${credit("albumArtists")}", listOf(text(artists.toList()))) { it.getText(0) }.toSet()
+  }
+
   fun albumSongs(id: String) = songs(SongQuery("s.albumId = ?", listOf(id), IN_ALBUM, every = true))
   fun playlistSongs(id: String) = songs(SongQuery("p.playlistId = ?", listOf(id), "p.pos", join = "JOIN playlist_songs p ON p.songId = s.id", every = true))
   fun songsByIds(ids: List<String>) = songs(SongQuery(args = listOf(text(ids)), order = "w.key", join = "JOIN json_each(?) w ON w.value = s.id", every = true))

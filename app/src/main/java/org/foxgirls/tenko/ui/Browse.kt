@@ -56,7 +56,7 @@ import kotlinx.coroutines.Dispatchers
 @Composable
 fun AlbumTile(a: Album, tag: String, modifier: Modifier = Modifier, detail: String? = null) {
   val nav = LocalNav.current
-  Column(modifier.press(onLong = { menuFor { albumSongs(a.id) } }) { nav.open(AlbumRoute(a.id, tag)) }) {
+  Column(modifier.dimmed(blocked().artist(a.artistId)).press(onLong = { menuFor { albumSongs(a.id) } }) { nav.open(AlbumRoute(a.id, tag)) }) {
     Cover(a.coverArt, Modifier.fillMaxWidth().aspectRatio(1f).flying("$tag:${a.id}"))
     Text(a.name, Modifier.padding(top = 8.dp), style = T.body.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(detail ?: a.artist.orEmpty(), style = T.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -129,7 +129,7 @@ fun Home() {
             HomeRow.MOST -> tiles(i, row, most)
             HomeRow.FORGOTTEN -> tiles(i, row, old)
             HomeRow.SONGS -> songs?.takeIf { it.isNotEmpty() }?.let { l ->
-              item("songs") { Rise(i) { Column { Heading(row.label, action = "All songs") { nav.open(LibraryRoute("SONGS")) }; l.forEachIndexed { n, x -> SongRow(x) { Playback.play(l, n) } } } } }
+              item("songs") { Rise(i) { Column { Heading(row.label, action = "All songs") { nav.open(LibraryRoute("SONGS")) }; l.forEachIndexed { n, x -> SongRow(x) { Playback.play(l, n, tapped = true) } } } } }
             }
           }
         }
@@ -174,7 +174,7 @@ private fun Shelf(albums: List<Album>) {
       HorizontalPager(state, contentPadding = PaddingValues(start = 20.dp, end = maxOf(20.dp, all - size - 20.dp)), pageSize = PageSize.Fixed(size), pageSpacing = 14.dp, key = { albums[it].id }) { n ->
         val a = albums[n]
         val off = { (state.currentPage - n + state.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f) }
-        Column(Modifier.press(onLong = { menuFor { albumSongs(a.id) } }) { nav.open(AlbumRoute(a.id, "shelf")) }) {
+        Column(Modifier.dimmed(blocked().artist(a.artistId)).press(onLong = { menuFor { albumSongs(a.id) } }) { nav.open(AlbumRoute(a.id, "shelf")) }) {
           Box(Modifier.size(size).graphicsLayer { val k = 1 - 0.06f * off(); scaleX = k; scaleY = k; alpha = 1 - 0.35f * off() }) {
             Box(Modifier.flying("shelf:${a.id}")) {
               Cover(a.coverArt, Modifier.fillMaxSize())
@@ -302,7 +302,7 @@ fun AlbumRow(a: Album, tag: String, detail: String? = null) {
 @Composable
 fun ArtistRow(a: Artist, tag: String, modifier: Modifier = Modifier) {
   val nav = LocalNav.current
-  Row(modifier.fillMaxWidth().press(scale = 0.985f) { nav.open(ArtistRoute(a.id, tag)) }.padding(horizontal = 20.dp, vertical = 7.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+  Row(modifier.fillMaxWidth().dimmed(blocked().artist(a.id)).press(scale = 0.985f) { nav.open(ArtistRoute(a.id, tag)) }.padding(horizontal = 20.dp, vertical = 7.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
     Cover(a.coverArt, Modifier.size(50.dp).flying("$tag:${a.id}"), round = true)
     Column(Modifier.weight(1f)) { Text(a.name, style = T.strong, maxLines = 1, overflow = TextOverflow.Ellipsis); if (a.albumCount > 0) Text(count(a.albumCount, "album"), style = T.small, color = c.soft) }
     if (a.starred != null) androidx.compose.material3.Icon(Solid.heart, "Favourite", Modifier.size(14.dp), c.soft)
@@ -433,7 +433,7 @@ fun SearchScreen() {
         }
         if (f.songs.isNotEmpty()) {
           item { Heading("Songs") }
-          itemsIndexed(f.songs, key = { _, x -> "s" + x.id }) { i, x -> SongRow(x, Modifier.animateItem(), detail = listOfNotNull(x.artist, x.album).joinToString(" · ")) { keep(); keys?.hide(); Playback.play(f.songs, i) } }
+          itemsIndexed(f.songs, key = { _, x -> "s" + x.id }) { i, x -> SongRow(x, Modifier.animateItem(), detail = listOfNotNull(x.artist, x.album).joinToString(" · ")) { keep(); keys?.hide(); Playback.play(f.songs, i, tapped = true) } }
         }
       }
     }

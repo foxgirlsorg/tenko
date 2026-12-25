@@ -1,5 +1,7 @@
 package org.foxgirls.tenko.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.foxgirls.tenko.data.Repo
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -96,6 +98,10 @@ fun Modifier.press(enabled: Boolean = true, scale: Float = 0.97f, label: String?
 @Composable
 fun Ico(@DrawableRes icon: Int, modifier: Modifier = Modifier, size: Dp = 22.dp, color: Color = LocalContentColor.current) =
   Icon(painterResource(icon), null, modifier.size(size), color)
+
+@Composable fun blocked() = Repo.blocked.collectAsStateWithLifecycle().value
+/** For what is never picked unasked. It can still be opened and played. */
+fun Modifier.dimmed(on: Boolean) = if (on) alpha(0.4f) else this
 
 /** A bare icon with a full-size touch area and a spoken name. */
 @Composable

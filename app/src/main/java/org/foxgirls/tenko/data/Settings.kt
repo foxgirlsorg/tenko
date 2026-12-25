@@ -53,6 +53,8 @@ data class Settings(
   val searches: List<String> = emptyList(),
   val syncQueue: Boolean = true,
   val check: Check = Check.OPEN,
+  /** Looks on GitHub once a day for a newer Tenko */
+  val updates: Boolean = true,
 
   val wifi: Quality = Quality(),
   val mobile: Quality = Quality("mp3", 192),
@@ -100,6 +102,9 @@ class Prefs(context: Context) {
     state.update(edit)
     store.edit().putString("settings", json.encodeToString(Settings.serializer(), state.value)).apply()
   }
+
+  fun strings(key: String): Set<String> = store.getStringSet(key, null).orEmpty().toSet()
+  fun setStrings(key: String, value: Set<String>) = store.edit().putStringSet(key, value).apply()
 
   fun number(key: String, fallback: Long = 0) = store.getLong(key, fallback)
   fun setNumber(key: String, value: Long?) = store.edit().apply { if (value == null) remove(key) else putLong(key, value) }.apply()

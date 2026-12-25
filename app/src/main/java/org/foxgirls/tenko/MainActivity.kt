@@ -14,6 +14,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import org.foxgirls.tenko.data.Look
 import org.foxgirls.tenko.data.Repo
+import org.foxgirls.tenko.data.Update
+import org.foxgirls.tenko.engine.Connect
 import org.foxgirls.tenko.engine.Playback
 import org.foxgirls.tenko.ui.Root
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -43,12 +45,16 @@ class MainActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     Repo.opened(fresh)
+    if (fresh) Update.daily()
     fresh = false
     Playback.connect()
+    Connect.visible = true
+    Connect.start()
   }
 
   override fun onStop() {
     super.onStop()
+    Connect.visible = false
     if (!isChangingConfigurations) Playback.saveToServer()
   }
 

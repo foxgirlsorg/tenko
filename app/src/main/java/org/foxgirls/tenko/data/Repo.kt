@@ -42,6 +42,12 @@ object Repo {
   private val _version = MutableStateFlow(0)
   val version: StateFlow<Int> = _version.asStateFlow()
 
+  private val _features = MutableStateFlow(emptySet<String>())
+  /** What the server of the current account can do beyond the usual. */
+  val features: StateFlow<Set<String>> = _features.asStateFlow()
+  private val _blocked = MutableStateFlow(Blocked())
+  val blocked: StateFlow<Blocked> = _blocked.asStateFlow()
+
   val settings get() = prefs.settings.value
   val serverId get() = _session.value?.server?.id ?: "none"
   /** Throws where there is no account, which callers treat like a missing connection. */
@@ -55,6 +61,7 @@ object Repo {
     val a = prefs.accounts
     _servers.value = a.servers
     a.servers.find { it.id == a.active }?.let { _session.value = open(it) }
+    remembered()
   }
 
   private fun open(s: Server): Session {
@@ -63,6 +70,36 @@ object Repo {
   }
 
   fun changed() = _version.update { it + 1 }
+
+  /** What was known about this server, so that the buttons are right before it answers, and without a connection. */
+  private fun remembered() {
+    val s = _session.value
+    _features.value = s?.let { prefs.strings("features-${it.server.id}") }.orEmpty()
+    _blocked.value = Blocked()
+    if (s != null && Feature.BLOCKED in _features.value) scope.launch { runCatching { block(s, prefs.strings("blocked-${s.server.id}")) } }
+  }
+
+  /** Asks the server what it can do, and whom it is not to pick. Without an answer the last one holds. */
+  fun askServer() {
+    val s = _session.value ?: return
+    scope.launch {
+      runCatching {
+        val found = s.api.extensions()
+        if (_session.value !== s) return@launch
+        prefs.setStrings("features-${s.server.id}", found)
+        _features.value = found
+        block(s, if (Feature.BLOCKED in found) s.api.blockedArtists() else emptySet())
+      }
+    }
+  }
+
+  /** Takes over the list of blocked artists. Reads the library, so not for the main thread. */
+  @Synchronized fun block(s: Session, artists: Set<String>) {
+    if (_session.value !== s) return
+    prefs.setStrings("blocked-${s.server.id}", artists)
+    _blocked.value = Blocked(artists, s.library.songsOf(artists))
+    changed()
+  }
 
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
   /** Short notes for the user, shown for a moment. */
@@ -90,7 +127,9 @@ object Repo {
     prefs.accounts = Prefs.Accounts(_servers.value, server?.id)
     _sync.value = SyncState()
     _session.value = server?.let(::open)
+    remembered()
     changed()
+    askServer()
     if (server != null) refresh(false)
   }
 
@@ -108,6 +147,7 @@ object Repo {
   private var asked = 0L
   /** The app came to the front; [fresh] when it was not there before. */
   fun opened(fresh: Boolean) {
+    askServer()
     val now = android.os.SystemClock.elapsedRealtime()
     val due = when (settings.check) { Check.OPEN -> fresh || now - asked > 60_000; Check.START -> fresh; Check.NEVER -> false }
     if (due) { asked = now; refresh(false) }
@@ -125,6 +165,8 @@ object Repo {
       val end = try {
         s.library.sync(s.api, full) { p -> _sync.update { it.copy(at = p) } }
         org.foxgirls.tenko.engine.Scrobbler.flush()
+        // New songs may be by someone who is blocked.
+        if (_blocked.value.artists.isNotEmpty()) block(s, _blocked.value.artists)
         SyncState()
       } catch (e: IOException) { SyncState(offline = true) } catch (e: Exception) { SyncState(error = e.message ?: "The library could not be read.") }
       if (_session.value === s) _sync.value = end

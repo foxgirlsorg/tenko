@@ -7,6 +7,7 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
   <queries>
     <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="text/plain" /></intent>
@@ -67,6 +68,7 @@
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/tenko_widget" />
     </receiver>
     <receiver android:name="org.foxgirls.tenko.engine.WidgetButton" android:exported="false" />
+    <receiver android:name="org.foxgirls.tenko.data.UpdateReceiver" android:exported="false" />
     <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/tenko_car" />
     <meta-data
       android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"

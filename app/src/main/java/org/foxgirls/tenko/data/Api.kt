@@ -107,6 +107,11 @@ class Api(val server: Server) {
   private inline fun <reified T> JsonObject?.list(key: String): List<T> = (this?.get(key) as? JsonArray)?.map { json.decodeFromJsonElement<T>(it) }.orEmpty()
   private inline fun <reified T> JsonElement?.one(): T = json.decodeFromJsonElement(this ?: throw ServerException("The server left something out.", 0))
 
+  /** Empty for a server that has none, or does not know the question. */
+  fun extensions(): Set<String> = try { extensionNames(call("getOpenSubsonicExtensions", timeout = 10000)) } catch (e: ServerException) { emptySet() }
+  private fun JsonObject.blocked() = (this / "blockedArtists").array("id").map { it.jsonPrimitive.content }.toSet()
+  fun blockedArtists(): Set<String> = call("getBlockedArtists").blocked()
+  fun setArtistBlocked(id: String, on: Boolean): Set<String> = call("setArtistBlocked", "id" to id, "blocked" to on).blocked()
   fun ping() { call("ping", timeout = 10000) }
   /** One page of all songs, as the server's own JSON. */
   fun songPage(offset: Int, count: Int, folder: String? = null) = call("search3", "musicFolderId" to folder, "query" to "", "songCount" to count, "songOffset" to offset, "albumCount" to 0, "artistCount" to 0, timeout = 60000).div("searchResult3").array("song")

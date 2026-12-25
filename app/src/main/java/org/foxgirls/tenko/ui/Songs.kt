@@ -65,7 +65,7 @@ fun SongRow(song: Song, modifier: Modifier = Modifier, number: Int? = null, mark
   val here = now.id == song.id
   val back by animateColorAsState(if (marked == true) c.secondary else c.background.copy(alpha = 0f), label = "mark")
   SwipeAction(song, marked == null) {
-    Row(modifier.fillMaxWidth().background(back).press(scale = 0.985f, onLong = onLong, onClick = onClick).semantics(mergeDescendants = true) {
+    Row(modifier.fillMaxWidth().background(back).dimmed(blocked().song(song)).press(scale = 0.985f, onLong = onLong, onClick = onClick).semantics(mergeDescendants = true) {
       if (marked != null) selected = marked
       customActions = listOf(CustomAccessibilityAction("More") { Ui.menu = Menu(listOf(song), from); true })
     }.heightIn(min = 62.dp).padding(start = 20.dp, end = if (handle == null) 6.dp else 0.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +144,7 @@ private fun SwipeAction(song: Song, enabled: Boolean, content: @Composable () ->
 fun LazyListScope.songRows(songs: List<Song>, selection: Selection, numbered: Boolean = false, from: (Int) -> From? = { null }, detail: (Song) -> String? = { null }) =
   itemsIndexed(songs, key = { i, s -> "${s.id}#$i" }, contentType = { _, _ -> "song" }) { i, s ->
     SongRow(s, number = if (numbered) s.track else null, marked = if (selection.on) i in selection.rows else null, detail = detail(s), from = from(i), onLong = { selection.flip(i) }) {
-      if (selection.on) selection.flip(i) else Playback.play(songs, i)
+      if (selection.on) selection.flip(i) else Playback.play(songs, i, tapped = true)
     }
   }
 
