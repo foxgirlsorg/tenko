@@ -115,6 +115,8 @@ fun Home() {
       LibrariesButton()
       if (sync.running) Box(Modifier.size(46.dp), Alignment.Center) { Spinner(size = 18.dp) }
       if (sync.offline) IconButton(I.offline, "No connection. Try again", color = c.soft) { Repo.refresh(false) }
+      // The player has this button too, but there is none while nothing plays.
+      if (org.foxgirls.tenko.data.Feature.CONNECT in org.foxgirls.tenko.data.Repo.features.collectAsStateWithLifecycle().value) IconButton(I.devices, "Devices") { Ui.devices = true }
       IconButton(I.settings, "Settings") { nav.open(SettingsRoute()) }
     }
     PullToRefreshBox(false, { Repo.refresh(false) }, Modifier.weight(1f)) {

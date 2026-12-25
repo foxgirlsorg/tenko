@@ -159,8 +159,8 @@ private fun Shell() {
   val wide = isWide()
   val (edgeLeft, edgeRight) = edges()
   val rail = if (wide) RAIL_WIDTH + edgeLeft else 0.dp
-  val remote = remoteShown()
-  val chrome = foot + (if (wide) 0.dp else TAB_HEIGHT) + (if (p.song != null) MINI_HEIGHT + 8.dp else 0.dp) + if (remote) REMOTE_HEIGHT + 8.dp else 0.dp
+  val invite = invited()
+  val chrome = foot + (if (wide) 0.dp else TAB_HEIGHT) + (if (p.song != null) MINI_HEIGHT + 8.dp else 0.dp) + if (invite != null) INVITE_HEIGHT + 8.dp else 0.dp
   CompositionLocalProvider(LocalNav provides nav, LocalCurrent provides current, LocalChrome provides chrome) {
     // What lies behind the open player is not there for a screen reader either.
     SharedTransitionLayout((if (Ui.player) Modifier.clearAndSetSemantics {} else Modifier).padding(start = rail, end = if (wide) edgeRight else 0.dp)) {
@@ -196,7 +196,7 @@ private fun Shell() {
       }
     }
     Player(foot, rail) { Box(if (Ui.player) Modifier.clearAndSetSemantics {} else Modifier) { TabBar(nav, foot, if (wide) edgeLeft else null, lit) } }
-    if (remote && !Ui.player) Box(Modifier.fillMaxSize().padding(start = rail, bottom = foot + (if (wide) 0.dp else TAB_HEIGHT) + (if (p.song != null) MINI_HEIGHT + 16.dp else 8.dp)), Alignment.BottomCenter) { RemoteBar() }
+    if (invite != null && !Ui.player) Box(Modifier.fillMaxSize().padding(start = rail, bottom = foot + (if (wide) 0.dp else TAB_HEIGHT) + (if (p.song != null) MINI_HEIGHT + 16.dp else 8.dp)), Alignment.BottomCenter) { InviteCard(invite) }
     Sheets()
   }
 }

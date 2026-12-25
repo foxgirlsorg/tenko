@@ -16,6 +16,7 @@ import org.foxgirls.tenko.data.Library
 import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Settings
 import org.foxgirls.tenko.engine.Covers
+import org.foxgirls.tenko.engine.Connect
 import org.foxgirls.tenko.engine.Playback
 import org.foxgirls.tenko.engine.PlayerState
 import java.io.IOException
@@ -66,7 +67,7 @@ fun <T> remote(vararg keys: Any?, attempt: Int = 0, ask: Api.() -> T): State<Rem
 }
 
 @Composable fun settings(): State<Settings> = Repo.prefs.settings.collectAsStateWithLifecycle()
-@Composable fun player(): State<PlayerState> = Playback.state.collectAsStateWithLifecycle()
+@Composable fun player(): State<PlayerState> = Connect.shown.collectAsStateWithLifecycle()
 fun change(edit: (Settings) -> Settings) = Repo.prefs.change(edit)
 
 /** Where the song is, in ms. Every frame, or every [step] ms. Read it while drawing, not while composing. */

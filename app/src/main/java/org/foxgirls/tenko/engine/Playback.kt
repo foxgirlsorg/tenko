@@ -48,6 +48,8 @@ data class PlayerState(
   val streamTitle: String? = null,
   val error: Trouble? = null,
   val signal: Signal? = null,
+  /** The other device that this is about, or the host of the session listened to; null for this phone. */
+  val away: String? = null,
 ) {
   fun now(): Long = (position + if (playing) ((SystemClock.elapsedRealtime() - at) * speed).toLong() else 0).coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE)
 }
@@ -80,21 +82,24 @@ object Playback {
     if (all.isEmpty()) return
     val (songs, at) = allowed(all, if (tapped && !shuffle) index else -1, Repo.blocked.value::song)
     val index = if (tapped) maxOf(at, 0) else 0
+    // While another device is controlled, what is picked plays there.
+    if (Connect.playThere(songs, index, shuffle)) return
     val from = if (songs.size > LIMIT && !shuffle) (index - 200).coerceIn(0, songs.size - LIMIT) else 0
     val list = if (songs.size <= LIMIT) songs else if (shuffle) songs.shuffled().take(LIMIT) else songs.subList(from, from + LIMIT)
     with { it.start(list, if (shuffle) -1 else index - from, 0, shuffle, true) }
   }
   fun resume(songs: List<Song>, index: Int, position: Long, play: Boolean = false) = with { it.start(songs, index, position, false, play) }
-  fun add(songs: List<Song>, next: Boolean) = with { s ->
+  fun add(songs: List<Song>, next: Boolean) = if (Connect.away()) Repo.say("The queue of another device cannot be changed from here.") else with { s ->
     val empty = s.player.mediaItemCount == 0
     Queue.add(s.player, allowed(songs, -1, Repo.blocked.value::song).first, next)
     if (empty) s.player.prepare()
   }
-  fun toggle() = with { it.toggle() }
-  fun skip() = with { it.next() }
-  fun back() = with { it.previous() }
-  fun seek(ms: Long) = with { it.seek(ms) }
-  fun jump(index: Int) = with { it.jump(index) }
+  /* [here] is for this phone's own player even while another device is shown. */
+  fun toggle(here: Boolean = false) { if (here || !Connect.command { Command(if (it.wanted) "pause" else "play") }) with { it.toggle() } }
+  fun skip(here: Boolean = false) { if (here || !Connect.command { Command("next") }) with { it.next() } }
+  fun back(here: Boolean = false) { if (here || !Connect.command { Command("prev") }) with { it.previous() } }
+  fun seek(ms: Long, here: Boolean = false) { if (here || !Connect.command { Command("seek", position = ms / 1000.0) }) with { it.seek(ms) } }
+  fun jump(index: Int) { if (!Connect.jumpThere(index)) with { it.jump(index) } }
   fun remove(keys: Set<String>) = with { s -> for (i in s.player.mediaItemCount - 1 downTo 0) if (Queue.key(s.player.getMediaItemAt(i)) in keys) s.player.removeMediaItem(i) }
   /** By key, because the queue may have moved on since the finger went down. */
   fun move(key: String, to: Int) = with { s ->

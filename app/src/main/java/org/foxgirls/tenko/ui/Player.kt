@@ -67,10 +67,13 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.foxgirls.tenko.data.Feature
 import org.foxgirls.tenko.data.Lyrics
+import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Song
 import org.foxgirls.tenko.data.count
 import org.foxgirls.tenko.engine.Actions
+import org.foxgirls.tenko.engine.Connect
 import org.foxgirls.tenko.engine.Playback
 import org.foxgirls.tenko.engine.PlayerState
 import kotlin.math.abs
@@ -165,7 +168,7 @@ private fun Mini(p: PlayerState, song: Song, modifier: Modifier, onOpen: () -> U
       AnimatedContent(song, Modifier.weight(1f), { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) using SizeTransform(false) }, contentKey = { it.id }, label = "mini") { s ->
         Column {
           Text(s.title, style = T.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Text(p.streamTitle ?: s.artist.orEmpty(), style = T.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(p.away?.let { "Playing on $it" } ?: p.streamTitle ?: s.artist.orEmpty(), style = T.small, color = if (p.away != null) c.primary else c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
       PlayButton(p.wanted, p.buffering && p.wanted, 48.dp, false) { Playback.toggle() }
@@ -237,7 +240,7 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
     val far = size.width * 0.28f
     detectHorizontalDragGestures(onDragCancel = { scope.launch { drift.animateTo(0f, settle()) } }, onDragEnd = {
       scope.launch {
-        val s = Playback.state.value
+        val s = Connect.shown.value
         val go = if (drift.value < -far && (s.index < s.count - 1 || s.repeat == 2)) -1 else if (drift.value > far && s.index > 0) 1 else 0
         if (go == 0) drift.animateTo(0f, settle())
         else {
@@ -248,8 +251,8 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
     }) { e, d -> e.consume(); scope.launch { drift.snapTo(drift.value + d) } }
   }.then(if (wide) Modifier.clipToBounds() else Modifier)) {
     AnimatedContent(p.key to song, Modifier.fillMaxSize(), {
-      val before = Playback.queue.value.indexOfFirst { it.key == initialState.first }
-      val on = Playback.queue.value.indexOfFirst { it.key == targetState.first }
+      val before = Connect.shownQueue.value.indexOfFirst { it.key == initialState.first }
+      val on = Connect.shownQueue.value.indexOfFirst { it.key == targetState.first }
       val dir = if (before < 0 || on >= before) 1 else -1
       (slideInHorizontally(tween(320)) { it * dir } + fadeIn(tween(260))) togetherWith (slideOutHorizontally(tween(320)) { -it * dir / 2 } + fadeOut(tween(200))) using SizeTransform(false)
     }, contentKey = { it.first }, label = "cover") { (_, s) ->
@@ -276,11 +279,14 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
     SeekBar(p, ink)
     Row(Modifier.fillMaxWidth().padding(vertical = if (wide) 4.dp else 14.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Buttons(p, ink) }
     if (wide) Spacer(Modifier.weight(1f))
+    p.away?.let { Text("Playing on $it", Modifier.fillMaxWidth().press(label = "Devices") { Ui.devices = true }.padding(horizontal = 24.dp, vertical = 2.dp), style = T.small, color = c.primary, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val connect = Feature.CONNECT in Repo.features.collectAsStateWithLifecycle().value
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
       val hi = c.foreground
       val lo = c.soft
       IconButton(I.lyrics, "Lyrics", color = if (pane == Pane.LYRICS) hi else lo, on = pane == Pane.LYRICS) { onPane(if (pane == Pane.LYRICS) Pane.COVER else Pane.LYRICS) }
       IconButton(I.full, "Full screen", color = lo) { Ui.full = true }
+      if (connect) IconButton(I.devices, "Devices", color = if (p.away != null) c.primary else lo) { Ui.devices = true }
       IconButton(I.queue, "Queue", color = if (pane == Pane.QUEUE) hi else lo, on = pane == Pane.QUEUE) { onPane(if (pane == Pane.QUEUE) Pane.COVER else Pane.QUEUE) }
       IconButton(I.more, "More", color = lo) { Ui.menu = Menu(listOf(song), From.Player) }
     }
@@ -463,7 +469,7 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
 
 @Composable
 private fun QueuePane(p: PlayerState, ground: Color) {
-  val queue by Playback.queue.collectAsStateWithLifecycle()
+  val queue by Connect.shownQueue.collectAsStateWithLifecycle()
   var items by remember { mutableStateOf(queue) }
   var dragging by remember { mutableStateOf(false) }
   LaunchedEffect(queue, dragging) { if (!dragging) items = queue }
@@ -477,16 +483,16 @@ private fun QueuePane(p: PlayerState, ground: Color) {
   Column {
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
       Text("${p.index + 1} of ${count(p.count, "song")}" + if (left > 0) ", ${length(left)} to come" else "", Modifier.weight(1f), style = T.small, color = c.soft)
-      IconButton(I.shuffle, "Shuffle", size = 20.dp, color = if (p.shuffled) c.foreground else c.soft, on = p.shuffled) { Playback.shuffle() }
-      IconButton(if (p.repeat == 1) I.repeatOne else I.repeat, when (p.repeat) { 0 -> "Repeat: off"; 1 -> "Repeat: this song"; else -> "Repeat: the queue" }, size = 20.dp, color = if (p.repeat > 0) c.foreground else c.soft, on = p.repeat > 0) { Playback.repeat() }
+      if (p.away == null) IconButton(I.shuffle, "Shuffle", size = 20.dp, color = if (p.shuffled) c.foreground else c.soft, on = p.shuffled) { Playback.shuffle() }
+      if (p.away == null) IconButton(if (p.repeat == 1) I.repeatOne else I.repeat, when (p.repeat) { 0 -> "Repeat: off"; 1 -> "Repeat: this song"; else -> "Repeat: the queue" }, size = 20.dp, color = if (p.repeat > 0) c.foreground else c.soft, on = p.repeat > 0) { Playback.repeat() }
     }
     LazyColumn(Modifier.fillMaxSize(), list) {
       itemsIndexed(items, key = { _, q -> q.key }) { i, q ->
         ReorderableItem(order, q.key) { held ->
           val lift by animateFloatAsState(if (held) 1f else 0f, settle(), label = "lift")
           Box(Modifier.graphicsLayer { scaleX = 1 + 0.02f * lift; scaleY = scaleX }.background(androidx.compose.ui.graphics.lerp(ground, c.secondary, lift), RoundedCornerShape(10.dp))) {
-            QueueRow(q.song, q.key == p.key, p.playing, onClick = { Playback.jump(i) }, onMenu = { Ui.menu = Menu(listOf(q.song), From.Queue(q.key)) }) {
-              Box(Modifier.size(44.dp).draggableHandle(
+            QueueRow(q.song, q.key == p.key, p.playing, onClick = { Playback.jump(i) }, onMenu = { Ui.menu = Menu(listOf(q.song), if (p.away == null) From.Queue(q.key) else From.Player) }) {
+              if (p.away == null) Box(Modifier.size(44.dp).draggableHandle(
                 onDragStarted = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                 onDragStopped = { Playback.move(q.key, items.indexOfFirst { it.key == q.key }); dragging = false },
               ).semantics { contentDescription = "Move ${q.song.title}" }, Alignment.Center) { Ico(I.grip, size = 18.dp, color = c.soft) }
@@ -497,7 +503,7 @@ private fun QueuePane(p: PlayerState, ground: Color) {
       item("foot") {
         Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 12.dp)) {
           Text("Save as a playlist", Modifier.press { Ui.adding = queue.map { it.song }.filter { !it.isRadio } }.padding(12.dp), style = T.small, color = c.soft)
-          Text("Clear", Modifier.press { Playback.clear() }.padding(12.dp), style = T.small, color = c.soft)
+          if (p.away == null) Text("Clear", Modifier.press { Playback.clear() }.padding(12.dp), style = T.small, color = c.soft)
         }
       }
     }

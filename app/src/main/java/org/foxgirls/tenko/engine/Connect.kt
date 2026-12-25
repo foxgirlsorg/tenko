@@ -18,6 +18,12 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +46,8 @@ data class DeviceState(
   val playing: Boolean = false,
   val queue: List<String> = emptyList(),
   val index: Int = 0,
+  /** A browser that waits for a click before it may make sound. */
+  val blocked: Boolean = false,
 )
 
 @Serializable data class Device(val id: String, val name: String = "", val kind: String = "", val state: DeviceState? = null, val age: Long = 0)
@@ -75,12 +83,13 @@ fun queueWindow(ids: List<String>, index: Int): Pair<List<String>, Int> {
 /** The other device to show controls for: the chosen one, else whichever plays. None while this one plays. */
 fun remoteDevice(devices: List<Device>, me: String, chosen: String?, localPlaying: Boolean): Device? {
   if (localPlaying) return null
-  val others = devices.filter { it.id != me && !it.state?.songId.isNullOrEmpty() }
-  return others.find { it.id == chosen } ?: others.find { it.state?.playing == true }
+  // A chosen device stays chosen while it has nothing to play, so that a picked song starts there.
+  val others = devices.filter { it.id != me }
+  return others.find { it.id == chosen } ?: others.find { it.state?.playing == true && it.state.songId.isNotEmpty() }
 }
 
 /** Lists the account's players, takes their commands and controls them. */
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalCoroutinesApi::class)
 object Connect {
   private val mutable = MutableStateFlow(ConnectState())
   val state: StateFlow<ConnectState> = mutable.asStateFlow()
@@ -159,11 +168,11 @@ object Connect {
   private fun run(c: Command) {
     val p = Playback.state.value
     when (c.action) {
-      "play" -> if (!p.wanted) Playback.toggle()
-      "pause" -> if (p.wanted) Playback.toggle()
-      "next" -> Playback.skip()
-      "prev" -> Playback.back()
-      "seek" -> Playback.seek((c.position * 1000).toLong())
+      "play" -> if (!p.wanted) Playback.toggle(here = true)
+      "pause" -> if (p.wanted) Playback.toggle(here = true)
+      "next" -> Playback.skip(here = true)
+      "prev" -> Playback.back(here = true)
+      "seek" -> Playback.seek((c.position * 1000).toLong(), here = true)
       "volume" -> audio().let { it.setStreamVolume(AudioManager.STREAM_MUSIC, (c.volume * it.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt(), 0) }
       "transfer" -> load(c.queue, c.index, c.position, c.playing)
     }
@@ -225,6 +234,75 @@ object Connect {
   fun remote(s: ConnectState = state.value, p: PlayerState = Playback.state.value): Device? =
     if (s.snapshot.session?.isHost == false) null else remoteDevice(s.snapshot.devices, deviceId, s.chosen, p.playing)
 
+  /** The other device or the hosted session that the player shows, with what it plays. */
+  private class Away(val target: String, val name: String, val state: DeviceState, val age: Long, val control: Boolean)
+
+  private fun awayOf(s: ConnectState, p: PlayerState): Away? {
+    val session = s.snapshot.session?.takeUnless { it.isHost }
+    if (session != null) return session.state?.takeIf { it.songId.isNotEmpty() }?.let { Away("session", "${session.host}'s session", it, session.age, session.guestControl) }
+    val d = remote(s, p) ?: return null
+    return d.state?.takeIf { it.songId.isNotEmpty() }?.let { Away(d.id, d.name, it, d.age, true) }
+  }
+
+  private fun position(a: Away) = positionNow(a.state, a.age, state.value.receivedAt, SystemClock.elapsedRealtime())
+
+  /** Whether another device is controlled, so that what is picked plays there. */
+  fun away() = remote() != null
+
+  /** Sends [make]'s command to what is shown. False when this phone is what is shown. */
+  fun command(make: (PlayerState) -> Command): Boolean {
+    val a = awayOf(state.value, Playback.state.value) ?: return false
+    if (a.control) send(a.target, make(shown.value))
+    else Repo.say("Only the host controls this session.")
+    return true
+  }
+
+  /** Starts [songs] on the controlled device. False when there is none. */
+  fun playThere(songs: List<Song>, index: Int, shuffle: Boolean): Boolean {
+    val device = remote() ?: return false
+    val list = if (shuffle) songs.shuffled() else songs
+    val (ids, at) = queueWindow(list.map { it.id }, if (shuffle) 0 else index)
+    if (songs.none { it.isRadio }) send(device.id, Command("transfer", index = at, queue = ids, playing = true))
+    else Repo.say("A radio station can only be started on this phone.")
+    return true
+  }
+
+  fun jumpThere(index: Int): Boolean {
+    val a = awayOf(state.value, Playback.state.value) ?: return false
+    if (a.target != "session" && index in a.state.queue.indices) send(a.target, Command("transfer", index = index, queue = a.state.queue, playing = true))
+    return true
+  }
+
+  private fun found(ids: List<String>): Map<String, Song> =
+    Repo.library.songs(SongQuery("s.id IN (${ids.joinToString(",") { "?" }})", ids, every = true)).associateBy { it.id }
+
+  private class Shown(val player: PlayerState, val queue: List<QueueItem>)
+
+  private val merged: StateFlow<Shown> by lazy {
+    combine(Playback.state, Playback.queue, state) { p, q, s -> Triple(p, q, s) }.mapLatest { (p, q, s) ->
+      val a = awayOf(s, p) ?: return@mapLatest Shown(p, q)
+      val ids = a.state.queue.ifEmpty { listOf(a.state.songId) }
+      val have = runCatching { found(ids) }.getOrDefault(emptyMap())
+      val song = have[a.state.songId]
+        ?: runCatching { Repo.api.song(a.state.songId) }.getOrElse { Song(a.state.songId, a.state.title, artist = a.state.artist) }
+      val index = if (a.state.queue.isEmpty()) 0 else a.state.index.coerceIn(0, ids.lastIndex)
+      // Every position is kept, since taps are sent back as positions in this list.
+      val items = ids.mapIndexed { i, id -> QueueItem("away-$i-$id", (if (i == index) song else have[id]) ?: Song(id, "Not on this phone yet")) }
+      Shown(
+        p.copy(
+          index = index, count = ids.size, key = "away-$index-${a.state.songId}", song = song, playing = a.state.playing, wanted = a.state.playing,
+          buffering = false, position = (positionNow(a.state, a.age, s.receivedAt, SystemClock.elapsedRealtime()) * 1000).toLong(), at = SystemClock.elapsedRealtime(),
+          duration = (a.state.duration * 1000).toLong(), speed = 1f, seekable = a.control, streamTitle = null, error = null, signal = null, away = a.name,
+        ),
+        items,
+      )
+    }.stateIn(Repo.scope, SharingStarted.Eagerly, Shown(Playback.state.value, Playback.queue.value))
+  }
+
+  /** What the player on the screen shows: this phone, or the device that is controlled. */
+  val shown: StateFlow<PlayerState> by lazy { merged.map { it.player }.stateIn(Repo.scope, SharingStarted.Eagerly, merged.value.player) }
+  val shownQueue: StateFlow<List<QueueItem>> by lazy { merged.map { it.queue }.stateIn(Repo.scope, SharingStarted.Eagerly, merged.value.queue) }
+
   /** Moves what is playing to the [target] device. The source stops only once the target plays. */
   fun transfer(target: String) {
     val s = state.value
@@ -272,10 +350,14 @@ object Connect {
     val m = move ?: return
     val target = s.snapshot.devices.find { it.id == m.target }?.state
     if (now > m.until) move = null
+    else if (target?.blocked == true) {
+      move = null
+      Repo.say("The browser does not let the music start. Press play there once.")
+    }
     else if (target != null && target.songId == m.songId && target.playing == m.play) {
       move = null
       if (m.source != deviceId) send(m.source, Command("pause"))
-      else if (Playback.state.value.wanted) Playback.toggle()
+      else if (Playback.state.value.wanted) Playback.toggle(here = true)
       mutable.update { it.copy(chosen = m.target.takeIf { id -> id != deviceId }) }
     }
   }
@@ -288,7 +370,7 @@ object Connect {
     loading?.let { (id, until) -> if (p.song?.id != id && now < until) return }
     loading = null
     if (p.song?.id != host.songId) return load(listOf(host.songId), 0, expected, host.playing)
-    if (abs(p.now() / 1000.0 - expected) > 2) Playback.seek((expected * 1000).toLong())
-    if (p.wanted != host.playing) Playback.toggle()
+    if (abs(p.now() / 1000.0 - expected) > 2) Playback.seek((expected * 1000).toLong(), here = true)
+    if (p.wanted != host.playing) Playback.toggle(here = true)
   }
 }
