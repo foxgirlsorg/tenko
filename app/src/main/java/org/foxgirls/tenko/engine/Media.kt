@@ -247,7 +247,7 @@ class Downloader : DownloadService(71, 1000) {
   companion object { const val CHANNEL = "downloads" }
 }
 
-/** Cover art on disk, in a small and a large size. */
+/** Cover art on disk, in a small and a large size, and in its own when it is looked at closely. */
 object Covers {
   private val locks = ConcurrentHashMap<String, Any>()
   private val safe = Regex("[A-Za-z0-9_.:-]{1,128}")
@@ -258,7 +258,7 @@ object Covers {
 
   /** Blocking. Loads the picture when it is not there yet; without a connection the other size will do. */
   fun file(server: String, size: String, cover: String): File {
-    if (!safe.matches(server) || !safe.matches(cover) || size !in setOf("s", "l")) throw FileNotFoundException(cover)
+    if (!safe.matches(server) || !safe.matches(cover) || size !in setOf("s", "l", "o")) throw FileNotFoundException(cover)
     fun at(s: String) = File(File(Config.context.filesDir, "covers/$server/$s").apply { mkdirs() }, cover.replace(':', '_'))
     val f = at(size)
     if (f.length() > 0) return f
@@ -267,7 +267,7 @@ object Covers {
       if (f.length() > 0) return f
       try {
         if (server != Repo.serverId) throw FileNotFoundException(cover)
-        val c = Repo.api.open(Repo.api.url("getCoverArt", "id" to cover, "size" to if (size == "s") 300 else 1000))
+        val c = Repo.api.open(Repo.api.url("getCoverArt", "id" to cover, "size" to when (size) { "s" -> 300; "l" -> 1000; else -> null }))
         try {
           if (c.responseCode != 200 || c.contentType?.startsWith("image") != true) throw FileNotFoundException(cover)
           val tmp = File(f.path + ".part")
@@ -275,8 +275,7 @@ object Covers {
           if (!tmp.renameTo(f)) throw FileNotFoundException(cover)
         } catch (e: Exception) { c.disconnect(); throw e } // Otherwise the connection stays open for the next cover.
       } catch (e: Exception) {
-        val other = at(if (size == "s") "l" else "s")
-        if (other.length() > 0) return other
+        listOf("l", "s").filter { it != size }.map(::at).firstOrNull { it.length() > 0 }?.let { return it }
         throw FileNotFoundException(cover)
       } finally { locks.remove(f.path) }
     }

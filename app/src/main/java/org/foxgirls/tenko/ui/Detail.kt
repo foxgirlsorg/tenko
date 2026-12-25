@@ -80,7 +80,7 @@ fun AlbumScreen(id: String, tag: String) {
             val y = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else 0f
             translationY = y * 0.35f; alpha = 1 - (y / (size.toPx() * 1.1f)).coerceIn(0f, 1f)
           }.flying("$tag:$id", page = true)) {
-            Cover(album.coverArt, Modifier.fillMaxSize(), large = true)
+            Cover(album.coverArt, Modifier.fillMaxSize().press(album.coverArt != null, 0.99f, "Open the cover") { Ui.cover = album.coverArt }, large = true)
           }
           @Composable fun About(modifier: Modifier, title: androidx.compose.ui.text.TextStyle) = Column(modifier) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

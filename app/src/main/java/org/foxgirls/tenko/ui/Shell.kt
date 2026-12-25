@@ -84,6 +84,8 @@ object Ui {
   /** Opens or closes the full player */
   var player by mutableStateOf(false)
   var full by mutableStateOf(false)
+  /** The cover that is looked at in its full size */
+  var cover by mutableStateOf<String?>(null)
 }
 
 data class Current(val id: String?, val playing: Boolean)
@@ -138,6 +140,7 @@ fun Root() {
     val session by Repo.session.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(c.background)) {
       androidx.compose.animation.Crossfade(session?.server?.id, animationSpec = tween(350), label = "session") { id -> if (id == null) Login() else key(id) { Arrive { Shell() } } }
+      CoverView()
       Notes(Modifier.align(Alignment.BottomCenter))
     }
   }

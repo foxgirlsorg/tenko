@@ -1,6 +1,13 @@
 package org.foxgirls.tenko.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +53,23 @@ fun Cover(id: String?, modifier: Modifier = Modifier, large: Boolean = false, ro
         .placeholderMemoryCacheKey(if (large) Covers.uri(id, "s").toString() else null).memoryCacheKey(uri.toString()).build(),
       null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { broken = true },
     )
+  }
+}
+
+/** The whole cover over everything else. A tap anywhere closes it. */
+@Composable
+fun CoverView() = AnimatedContent(Ui.cover, Modifier.fillMaxSize(), { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) using null }, label = "cover") { id ->
+  if (id != null) {
+    val close = { Ui.cover = null }
+    BackHandler(Ui.cover != null, close)
+    val at = remember(id) { Covers.uri(id, "o") }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).pointerInput(Unit) { detectTapGestures { close() } }, Alignment.Center) {
+      AsyncImage(
+        ImageRequest.Builder(LocalContext.current).data(at).placeholderMemoryCacheKey(Covers.uri(id, "l").toString()).memoryCacheKey(at.toString()).build(),
+        "Cover", Modifier.fillMaxSize().systemBarsPadding(), contentScale = ContentScale.Fit,
+      )
+      IconButton(I.close, "Close", Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp), color = Color.White, onClick = close)
+    }
   }
 }
 
