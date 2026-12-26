@@ -14,8 +14,8 @@ android {
     minSdk = 26
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.2.0"
+    versionCode = 4
+    versionName = "1.2.1"
     // -Pabi=x86_64 for the emulator
     ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a").split(",") }
   }

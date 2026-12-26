@@ -73,7 +73,7 @@ private fun Overview() {
   Line("Restore the queue from the server", hint = "What another player left there", icon = I.restore) { Actions.restoreQueue() }
   val update by Update.state.collectAsStateWithLifecycle()
   val found = update.release
-  Line(if (found != null) "Get Tenko ${found.version}" else "Look for a new Tenko", hint = when (update.step) {
+  Line(if (found != null) "Get Tenko ${found.version}" else "Check for updates", hint = when (update.step) {
     UpdateStep.CHECKING -> "Asking GitHub"
     UpdateStep.CURRENT -> "This is the newest"
     UpdateStep.NONE -> "No releases published yet"
