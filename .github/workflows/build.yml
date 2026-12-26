@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the changelog needs the tags and the commits between them
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,8 +57,20 @@ jobs:
           name: Tenko-${{ env.VERSION }}-arm64
           path: Tenko-${{ env.VERSION }}-arm64.apk
 
+      # The notes are the commits since the previous release: the subject as the entry, the body under it.
       - name: Release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "Tenko-$VERSION-arm64.apk" --title "Tenko $VERSION" --generate-notes
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          {
+            echo "## What's new"
+            echo
+            git log --no-merges --reverse --format='- %s%n%w(0,2,2)%b' ${previous:+"$previous.."}"$GITHUB_REF_NAME" | sed '/^[[:space:]]*$/d'
+            if [ -n "$previous" ]; then
+              echo
+              echo "**All changes:** $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$previous...$GITHUB_REF_NAME"
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "Tenko-$VERSION-arm64.apk" --title "Tenko $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
