@@ -131,7 +131,7 @@ fun Home() {
             HomeRow.MOST -> tiles(i, row, most)
             HomeRow.FORGOTTEN -> tiles(i, row, old)
             HomeRow.SONGS -> songs?.takeIf { it.isNotEmpty() }?.let { l ->
-              item("songs") { Rise(i) { Column { Heading(row.label, action = "All songs") { nav.open(LibraryRoute("SONGS")) }; l.forEachIndexed { n, x -> SongRow(x) { Playback.play(l, n, tapped = true) } } } } }
+              item("songs") { Rise(i) { Column { Heading(row.label, action = "All songs") { nav.open(LibraryRoute("SONGS")) }; l.forEachIndexed { n, x -> SongRow(x) { Playback.play(l, picked = n) } } } } }
             }
           }
         }
@@ -435,7 +435,7 @@ fun SearchScreen() {
         }
         if (f.songs.isNotEmpty()) {
           item { Heading("Songs") }
-          itemsIndexed(f.songs, key = { _, x -> "s" + x.id }) { i, x -> SongRow(x, Modifier.animateItem(), detail = listOfNotNull(x.artist, x.album).joinToString(" · ")) { keep(); keys?.hide(); Playback.play(f.songs, i, tapped = true) } }
+          itemsIndexed(f.songs, key = { _, x -> "s" + x.id }) { i, x -> SongRow(x, Modifier.animateItem(), detail = listOfNotNull(x.artist, x.album).joinToString(" · ")) { keep(); keys?.hide(); Playback.play(f.songs, picked = i) } }
         }
       }
     }

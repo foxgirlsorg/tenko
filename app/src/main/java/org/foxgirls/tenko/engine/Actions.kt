@@ -60,21 +60,21 @@ object Actions {
     Repo.say(if (songs.size == 1) "Added to the queue: ${songs[0].title}" else "${count(songs.size, "song")} added to the queue")
   }
 
-  fun playAlbum(id: String, shuffle: Boolean = false) = run { Repo.library.albumSongs(id).let { main { Playback.play(it, 0, shuffle) } } }
+  fun playAlbum(id: String, shuffle: Boolean = false) = run { Repo.library.albumSongs(id).let { main { Playback.play(it, shuffle = shuffle) } } }
 
   /** Everything, artist by artist in the order of their albums, or in any order. */
   fun playLibrary(shuffle: Boolean) = run {
     val order = if (shuffle) "RANDOM()" else "b.artist COLLATE NOCASE, b.year, b.name COLLATE NOCASE, ${Library.IN_ALBUM}"
     val songs = Repo.library.songs(SongQuery(order = order, limit = Playback.LIMIT, join = "LEFT JOIN albums b ON b.id = s.albumId"))
     if (songs.isEmpty()) return@run Repo.say("There are no songs yet.")
-    main { Playback.play(songs, 0, shuffle) }
+    main { Playback.play(songs, shuffle = shuffle) }
   }
 
   /** The song, then others like it: the server's choice if it has one, otherwise from the same shelves here. */
   fun mix(seed: Song) = run {
     val found = runCatching { Repo.api.similar(seed.id) }.getOrDefault(emptyList()).filter { it.id != seed.id }.let(Repo.library::shown)
     val rest = if (found.size >= 5) found else Repo.library.mixFrom(seed)
-    main { Playback.play(listOf(seed) + rest, tapped = true) }
+    main { Playback.play(listOf(seed) + rest, picked = 0) }
     Repo.say("Mix from ${seed.title}")
   }
 

@@ -124,7 +124,7 @@ fun AlbumScreen(id: String, tag: String) {
 
 @Composable
 private fun AlbumSong(songs: List<Song>, i: Int, s: Song, album: Album, selection: Selection) =
-  SongRow(s, number = s.track, marked = if (selection.on) i in selection.rows else null, detail = if (s.artist == album.artist) s.artist.orEmpty() else s.artist, onLong = { selection.flip(i) }) { if (selection.on) selection.flip(i) else Playback.play(songs, i, tapped = true) }
+  SongRow(s, number = s.track, marked = if (selection.on) i in selection.rows else null, detail = if (s.artist == album.artist) s.artist.orEmpty() else s.artist, onLong = { selection.flip(i) }) { if (selection.on) selection.flip(i) else Playback.play(songs, picked = i) }
 
 @Composable
 fun ArtistScreen(id: String, tag: String) {
@@ -162,7 +162,7 @@ fun ArtistScreen(id: String, tag: String) {
       }
       if (best.isNotEmpty()) {
         item("top") { Heading(if (heard.isNullOrEmpty()) "Songs" else "Top songs") }
-        itemsIndexed(best.take(5), key = { i, s -> "${s.id}#$i" }) { i, s -> SongRow(s, detail = s.album.orEmpty()) { Playback.play(best, i, tapped = true) } }
+        itemsIndexed(best.take(5), key = { i, s -> "${s.id}#$i" }) { i, s -> SongRow(s, detail = s.album.orEmpty()) { Playback.play(best, picked = i) } }
       }
       if (albums.isNotEmpty()) item("albums") { Heading("Albums"); Tiles(albums, "artist") }
       also?.takeIf { it.isNotEmpty() }?.let { item("also") { Heading("Appears on"); Tiles(it, "also") } }
@@ -246,7 +246,7 @@ fun PlaylistScreen(id: String, tag: String) {
                   if (rows.map { it.value.id } != stored?.map { it.id }) Actions.setPlaylistSongs(id, rows.map { it.value.id })
                 }).semantics { contentDescription = "Move ${r.value.title}" }, Alignment.Center) { Ico(I.grip, size = 18.dp, color = c.soft) }
               }
-            }) { if (selection.on) selection.flip(i) else Playback.play(songs, i) }
+            }) { if (selection.on) selection.flip(i) else Playback.play(songs, picked = i) }
           }
         }
       }

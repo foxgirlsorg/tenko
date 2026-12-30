@@ -144,7 +144,7 @@ private fun SwipeAction(song: Song, enabled: Boolean, content: @Composable () ->
 fun LazyListScope.songRows(songs: List<Song>, selection: Selection, numbered: Boolean = false, from: (Int) -> From? = { null }, detail: (Song) -> String? = { null }) =
   itemsIndexed(songs, key = { i, s -> "${s.id}#$i" }, contentType = { _, _ -> "song" }) { i, s ->
     SongRow(s, number = if (numbered) s.track else null, marked = if (selection.on) i in selection.rows else null, detail = detail(s), from = from(i), onLong = { selection.flip(i) }) {
-      if (selection.on) selection.flip(i) else Playback.play(songs, i, tapped = true)
+      if (selection.on) selection.flip(i) else Playback.play(songs, picked = i)
     }
   }
 

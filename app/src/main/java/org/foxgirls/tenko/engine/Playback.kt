@@ -77,11 +77,11 @@ object Playback {
   /** More is not handed over at once: a queue of a few thousand songs lasts for days. */
   const val LIMIT = 3000
 
-  /** [tapped] when the song at [index] is the one that was asked for, which plays even if its artist is blocked. */
-  fun play(all: List<Song>, index: Int = 0, shuffle: Boolean = false, tapped: Boolean = false) {
+  /** [picked] is the place of the song that was asked for: it starts there, even if its artist is blocked. Null plays the list as a whole. */
+  fun play(all: List<Song>, picked: Int? = null, shuffle: Boolean = false) {
     if (all.isEmpty()) return
-    val (songs, at) = allowed(all, if (tapped && !shuffle) index else -1, Repo.blocked.value::song)
-    val index = if (tapped) maxOf(at, 0) else 0
+    val (songs, at) = allowed(all, picked.takeUnless { shuffle } ?: -1, Repo.blocked.value::song)
+    val index = maxOf(at, 0)
     // While another device is controlled, what is picked plays there.
     if (Connect.playThere(songs, index, shuffle)) return
     val from = if (songs.size > LIMIT && !shuffle) (index - 200).coerceIn(0, songs.size - LIMIT) else 0
