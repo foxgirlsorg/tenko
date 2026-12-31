@@ -300,7 +300,7 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
     }
     Spacer(if (wide) Modifier.weight(1f) else Modifier.height(8.dp))
     SeekBar(p, ink)
-    Row(Modifier.fillMaxWidth().padding(vertical = if (wide) 4.dp else 14.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Buttons(p, ink) }
+    Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = if (wide) 0.dp else 14.dp, vertical = if (wide) 4.dp else 14.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { Buttons(p, ink, wide) }
     if (wide) Spacer(Modifier.weight(1f))
     p.away?.let { Text("Playing on $it", Modifier.fillMaxWidth().press(label = "Devices") { Ui.devices = true }.padding(horizontal = 24.dp, vertical = 2.dp), style = T.small, color = c.primary, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     val connect = Feature.CONNECT in Repo.features.collectAsStateWithLifecycle().value
@@ -318,11 +318,16 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
 
 private val CONTROLS = 292.dp
 
+/** [tight] is for a phone on its side, where the row is short. Another device cannot be told to shuffle or repeat. */
 @Composable
-private fun Buttons(p: PlayerState, color: Color) {
-  SolidButton(Solid.previous, "Previous", size = 28.dp, box = 60.dp) { Playback.back() }
+private fun Buttons(p: PlayerState, color: Color, tight: Boolean) {
+  val side = if (tight) 40.dp else 46.dp
+  val skip = if (tight) 52.dp else 60.dp
+  if (p.away == null) IconButton(I.shuffle, "Shuffle", box = side, color = if (p.shuffled) color else c.soft, on = p.shuffled) { Playback.shuffle() }
+  SolidButton(Solid.previous, "Previous", size = 28.dp, box = skip) { Playback.back() }
   PlayButton(p.wanted, p.buffering && p.wanted, 72.dp, true, color) { Playback.toggle() }
-  SolidButton(Solid.next, "Next", size = 28.dp, box = 60.dp, enabled = p.index < p.count - 1 || p.repeat == 2) { Playback.skip() }
+  SolidButton(Solid.next, "Next", size = 28.dp, box = skip, enabled = p.index < p.count - 1 || p.repeat == 2) { Playback.skip() }
+  if (p.away == null) IconButton(if (p.repeat == 1) I.repeatOne else I.repeat, when (p.repeat) { 0 -> "Repeat: off"; 1 -> "Repeat: this song"; else -> "Repeat: the queue" }, box = side, color = if (p.repeat > 0) color else c.soft, on = p.repeat > 0) { Playback.repeat() }
 }
 
 /** Hides the system's bars; [status] alone keeps the gestures as they are. */
@@ -376,11 +381,11 @@ private fun Fullscreen(p: PlayerState, song: Song) {
       Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.2f to ground, 1f to ground)).pointerInput(Unit) { detectTapGestures { touches++ } }.padding(top = if (wide) 36.dp else 60.dp, bottom = if (wide) 12.dp else 22.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
           Names(p, song, Modifier.weight(1f), T.section, T.body)
-          if (wide) Buttons(p, ink)
+          if (wide) Buttons(p, ink, true)
           IconButton(I.unfull, "Leave full screen") { Ui.full = false }
         }
         SeekBar(p, ink)
-        if (!wide) Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Buttons(p, ink) }
+        if (!wide) Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 420.dp).fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { Buttons(p, ink, false) }
       }
     }
   }
@@ -570,11 +575,7 @@ private fun QueuePane(p: PlayerState, ground: Color) {
   }
   val left = queue.drop(p.index + 1).sumOf { it.song.duration }
   Column {
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text("${p.index + 1} of ${count(p.count, "song")}" + if (left > 0) ", ${length(left)} to come" else "", Modifier.weight(1f), style = T.small, color = c.soft)
-      if (p.away == null) IconButton(I.shuffle, "Shuffle", size = 20.dp, color = if (p.shuffled) c.foreground else c.soft, on = p.shuffled) { Playback.shuffle() }
-      if (p.away == null) IconButton(if (p.repeat == 1) I.repeatOne else I.repeat, when (p.repeat) { 0 -> "Repeat: off"; 1 -> "Repeat: this song"; else -> "Repeat: the queue" }, size = 20.dp, color = if (p.repeat > 0) c.foreground else c.soft, on = p.repeat > 0) { Playback.repeat() }
-    }
+    Text("${p.index + 1} of ${count(p.count, "song")}" + if (left > 0) ", ${length(left)} to come" else "", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp), style = T.small, color = c.soft)
     LazyColumn(Modifier.fillMaxSize(), list) {
       itemsIndexed(items, key = { _, q -> q.key }) { i, q ->
         ReorderableItem(order, q.key) { held ->
