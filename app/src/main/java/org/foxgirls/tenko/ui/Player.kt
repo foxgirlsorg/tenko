@@ -95,10 +95,18 @@ private fun ramp(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f
 @Composable
 fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
   val p by player()
-  val open = remember { Animatable(0f) }
+  // Within its bounds a hard throw stops at the edge of the screen instead of flying past it.
+  val open = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
+  /** How fast the finger let go, for the animation that [Ui.player] starts */
+  var thrown by remember { mutableFloatStateOf(0f) }
   val scope = rememberCoroutineScope()
   var pane by remember { mutableStateOf(Pane.COVER) }
-  LaunchedEffect(Ui.player) { open.animateTo(if (Ui.player) 1f else 0f, spring(0.9f, 320f)); if (!Ui.player) pane = Pane.COVER }
+  LaunchedEffect(Ui.player) {
+    val speed = if (thrown != 0f) thrown else open.velocity
+    thrown = 0f
+    open.animateTo(if (Ui.player) 1f else 0f, spring(0.9f, 320f), speed)
+    if (!Ui.player) pane = Pane.COVER
+  }
   LaunchedEffect(p.error, p.key) { p.error?.let { org.foxgirls.tenko.data.Repo.say(it.text) } }
   LaunchedEffect(p.song == null) { if (p.song == null) { Ui.player = false; Ui.full = false } }
   val song = p.song
@@ -119,7 +127,7 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
     if (song == null) return@BoxWithConstraints
     fun settleAt(v: Float) {
       val up = if (abs(v) > 900) v < 0 else open.value > 0.5f
-      if (up == Ui.player) scope.launch { open.animateTo(if (up) 1f else 0f, spring(0.9f, 320f), -v / rest) } else Ui.player = up
+      if (up == Ui.player) scope.launch { open.animateTo(if (up) 1f else 0f, spring(0.9f, 320f), -v / rest) } else { thrown = -v / rest; Ui.player = up }
     }
     val drag = Modifier.draggable(rememberDraggableState { d -> scope.launch { open.snapTo((open.value - d / rest).coerceIn(0f, 1f)) } }, Orientation.Vertical, onDragStopped = { settleAt(it) })
     if (Ui.player && pane == Pane.COVER) PredictiveBackHandler { events ->
