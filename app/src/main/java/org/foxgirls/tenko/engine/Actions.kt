@@ -7,6 +7,7 @@ import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Song
 import org.foxgirls.tenko.data.SongQuery
 import org.foxgirls.tenko.data.count
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,12 +71,20 @@ object Actions {
     main { Playback.play(songs, shuffle = shuffle) }
   }
 
-  /** The song, then others like it: the server's choice if it has one, otherwise from the same shelves here. */
-  fun mix(seed: Song) = run {
-    val found = runCatching { Repo.api.similar(seed.id) }.getOrDefault(emptyList()).filter { it.id != seed.id }.let(Repo.library::shown)
-    val rest = if (found.size >= 5) found else Repo.library.mixFrom(seed)
-    main { Playback.play(listOf(seed) + rest, picked = 0) }
-    Repo.say("Mix from ${seed.title}")
+  /** The song, then others like it, without an end. */
+  fun radio(seed: Song) = run { tune(seed.title, listOf(seed) + like(seed)) }
+
+  /** Songs by the artist and by others like them, without an end. */
+  fun artistRadio(id: String, name: String) = run {
+    val found = try { Similar.toArtist(id) } catch (e: IOException) { emptyList() }
+    // Where the server knows no one like them, one of their own songs leads the way.
+    val songs = if (found.size >= 5) found.shuffled() else Repo.library.songs(SongQuery("s.artistId = ?", listOf(id), "RANDOM()", 1)).firstOrNull()?.let { listOf(it) + like(it) }
+    if (songs == null) Repo.say("There are no songs like this yet.") else tune(name, songs)
+  }
+  private fun like(seed: Song) = try { Similar.to(seed) } catch (e: IOException) { Similar.nearby(seed) }
+  private suspend fun tune(name: String, songs: List<Song>) {
+    main { Playback.play(songs, picked = 0, radio = true) }
+    Repo.say("Radio from $name")
   }
 
   fun download(songs: List<Song>) {

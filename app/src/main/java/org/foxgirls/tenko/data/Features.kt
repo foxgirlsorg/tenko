@@ -8,6 +8,8 @@ import kotlinx.serialization.json.jsonPrimitive
 object Feature {
   const val CONNECT = "foxgirlsConnect"
   const val BLOCKED = "foxgirlsBlockedArtists"
+  /** Songs compared by their sound. Navidrome has it with a plugin such as AudioMuse-AI. */
+  const val SONIC = "sonicSimilarity"
 }
 
 /** The names in an answer to getOpenSubsonicExtensions. */

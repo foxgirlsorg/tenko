@@ -153,6 +153,7 @@ fun ArtistScreen(id: String, tag: String) {
             }
           }
           PlayRow(songs, Modifier.padding(top = 20.dp))
+          if (songs.isNotEmpty()) Button("Artist radio", Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp), Tone.SECONDARY, I.mix) { Actions.artistRadio(id, name) }
           if (Feature.BLOCKED in Repo.features.collectAsStateWithLifecycle().value) {
             val off = blocked().artist(id)
             Button(if (off) "Allow this artist" else "Don't play this artist", Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp), Tone.GHOST) { Actions.block(id, !off) }

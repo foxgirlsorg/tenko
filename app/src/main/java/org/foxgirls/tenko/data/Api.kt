@@ -37,6 +37,10 @@ fun cleanUrl(text: String): String {
   return if (t.isEmpty() || Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(t)) t else "http://$t"
 }
 
+/** The songs in an answer to getSonicSimilarTracks, the closest first. */
+fun sonicMatches(answer: JsonObject): List<Song> =
+  (answer["sonicMatch"] as? JsonArray).orEmpty().mapNotNull { m -> (m as? JsonObject)?.get("entry")?.let { json.decodeFromJsonElement<Song>(it) } }
+
 /** The Subsonic API as Navidrome speaks it. Every call blocks; an [IOException] means that no address answered. */
 class Api(val server: Server) {
   @Volatile private var base: String? = if (server.urls.size == 1) server.urls[0] else null
@@ -159,6 +163,9 @@ class Api(val server: Server) {
   fun rate(id: String, rating: Int) { call("setRating", "id" to id, "rating" to rating) }
   fun scrobble(id: String, time: Long?) { call("scrobble", "id" to id, "time" to time, "submission" to (time != null)) }
 
+  /** Only where the server has [Feature.SONIC]. */
+  fun sonicSimilar(id: String, count: Int = 60): List<Song> = sonicMatches(call("getSonicSimilarTracks", "id" to id, "count" to count))
+  /** [id] may be an artist too: then their own songs and those of others like them. */
   fun similar(id: String, count: Int = 60): List<Song> = (call("getSimilarSongs2", "id" to id, "count" to count) / "similarSongs2").list("song")
   fun topSongs(artist: String, count: Int = 10): List<Song> = (call("getTopSongs", "artist" to artist, "count" to count) / "topSongs").list("song")
   @Serializable data class ArtistInfo(val biography: String? = null, val similarArtist: List<Artist> = emptyList())

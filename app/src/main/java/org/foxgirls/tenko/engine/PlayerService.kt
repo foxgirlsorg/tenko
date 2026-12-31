@@ -260,17 +260,17 @@ class PlayerService : MediaLibraryService() {
 
   fun seek(ms: Long) { endFade(); player.seekTo(ms); push() }
 
-  fun start(songs: List<Song>, index: Int, positionMs: Long, shuffle: Boolean, play: Boolean) {
+  fun start(songs: List<Song>, index: Int, positionMs: Long, shuffle: Boolean, play: Boolean, radio: Boolean = false) {
     endFade()
     error = null
     failures = 0
-    Queue.set(player, songs, index, positionMs, shuffle)
+    Queue.set(player, songs, index, positionMs, shuffle, radio)
     player.prepare()
     player.playWhenReady = play
     refresh()
   }
 
-  fun clear() { endFade(); player.stop(); player.clearMediaItems() }
+  fun clear() { endFade(); Queue.radio = false; player.stop(); player.clearMediaItems() }
 
   fun sleep(minutes: Int, endOfTrack: Boolean) {
     sleepAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0
@@ -300,12 +300,19 @@ class PlayerService : MediaLibraryService() {
     session.setMediaButtonPreferences(listOf(
       CommandButton.Builder(if (on) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
         .setDisplayName(if (on) "Remove from favourites" else "Add to favourites").setSessionCommand(LIKE).build(),
-      CommandButton.Builder(if (Queue.shuffled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
-        .setDisplayName("Shuffle").setSessionCommand(SHUFFLE).build(),
+      CommandButton.Builder(when (Queue.mode) { Shuffle.OFF -> CommandButton.ICON_SHUFFLE_OFF; Shuffle.ON -> CommandButton.ICON_SHUFFLE_ON; Shuffle.SMART -> CommandButton.ICON_SHUFFLE_STAR })
+        .setDisplayName(if (Queue.mode == Shuffle.SMART) "Smart shuffle" else "Shuffle").setSessionCommand(SHUFFLE).build(),
     ))
   }
 
-  fun setShuffle(on: Boolean) { Queue.setShuffle(player, on); buttons(); push() }
+  fun shuffle() {
+    Queue.setShuffle(player, when (Queue.mode) { Shuffle.OFF -> Shuffle.ON; Shuffle.ON -> Shuffle.SMART; Shuffle.SMART -> Shuffle.OFF })
+    if (Queue.mode == Shuffle.SMART) Repo.say("Smart shuffle: similar songs join the queue")
+    Similar.fill(player, told = true)
+    saveSoon()
+    buttons()
+    push()
+  }
 
   // What happens while it plays
 
@@ -330,6 +337,7 @@ class PlayerService : MediaLibraryService() {
       if (item == null) return
       val song = Queue.song(item)
       buttons()
+      Similar.fill(player)
       if (song != null && !song.isRadio) {
         if (Config.settings.scrobble && player.playWhenReady) Scrobbler.nowPlaying(item.mediaId)
         val saved = Repo.prefs.number("pos:${item.mediaId}")
@@ -541,12 +549,12 @@ class PlayerService : MediaLibraryService() {
       playing = player.isPlaying, wanted = player.playWhenReady && !idle, buffering = player.playbackState == Player.STATE_BUFFERING,
       position = player.currentPosition, duration = if (player.duration == C.TIME_UNSET) (song?.duration ?: 0) * 1000L else player.duration, at = SystemClock.elapsedRealtime(),
       speed = player.playbackParameters.speed, seekable = player.isCurrentMediaItemSeekable || player.playbackState == Player.STATE_IDLE,
-      repeat = player.repeatMode, shuffled = Queue.shuffled, sleepAt = sleepAt, sleepAfterTrack = sleepAfterTrack, casting = casting, output = output,
+      repeat = player.repeatMode, shuffle = Queue.mode, sleepAt = sleepAt, sleepAfterTrack = sleepAfterTrack, casting = casting, output = output,
       gain = dsp.trackGainDb, streamTitle = streamTitle, error = error, signal = format?.let { Signal(it.sampleMimeType, it.sampleRate, it.channelCount, it.bitrate) },
     )
   }
 
-  private fun showQueue() { Playback.mutableQueue.value = Queue.items(player).mapNotNull { m -> Queue.song(m)?.let { QueueItem(Queue.key(m)!!, it) } } }
+  private fun showQueue() { Playback.mutableQueue.value = Queue.items(player).mapNotNull { m -> Queue.song(m)?.let { QueueItem(Queue.key(m)!!, it, Queue.added(m)) } } }
 
   /** Gives a Chromecast the server's own address, in a format it can play. */
   private class CastConverter : MediaItemConverter {

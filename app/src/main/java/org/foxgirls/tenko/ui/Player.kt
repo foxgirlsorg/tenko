@@ -96,6 +96,7 @@ import org.foxgirls.tenko.engine.Actions
 import org.foxgirls.tenko.engine.Connect
 import org.foxgirls.tenko.engine.Playback
 import org.foxgirls.tenko.engine.PlayerState
+import org.foxgirls.tenko.engine.Shuffle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -366,7 +367,12 @@ private val CONTROLS = 292.dp
 private fun Buttons(p: PlayerState, color: Color, tight: Boolean) {
   val side = if (tight) 40.dp else 46.dp
   val skip = if (tight) 52.dp else 60.dp
-  if (p.away == null) IconButton(I.shuffle, "Shuffle", box = side, color = if (p.shuffled) color else c.soft, on = p.shuffled) { Playback.shuffle() }
+  if (p.away == null) Box {
+    val on = p.shuffle != Shuffle.OFF
+    val smart = p.shuffle == Shuffle.SMART
+    IconButton(I.shuffle, if (smart) "Shuffle: smart" else if (on) "Shuffle: on" else "Shuffle: off", box = side, color = if (on) color else c.soft, on = on) { Playback.shuffle() }
+    if (smart) Ico(I.mix, Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 2.dp), 13.dp, color)
+  }
   SolidButton(Solid.previous, "Previous", size = 28.dp, box = skip) { Playback.back() }
   PlayButton(p.wanted, p.buffering && p.wanted, 72.dp, true, color) { Playback.toggle() }
   SolidButton(Solid.next, "Next", size = 28.dp, box = skip, enabled = p.index < p.count - 1 || p.repeat == 2) { Playback.skip() }
@@ -646,7 +652,7 @@ private fun QueueList(p: PlayerState, ground: Color) {
         ReorderableItem(order, q.key) { held ->
           val lift by animateFloatAsState(if (held) 1f else 0f, settle(), label = "lift")
           Box(Modifier.graphicsLayer { scaleX = 1 + 0.02f * lift; scaleY = scaleX }.background(androidx.compose.ui.graphics.lerp(ground, c.secondary, lift), RoundedCornerShape(10.dp))) {
-            QueueRow(q.song, q.key == p.key, p.playing, onClick = { Playback.jump(i) }, onMenu = { Ui.menu = Menu(listOf(q.song), if (p.away == null) From.Queue(q.key) else From.Player) }) {
+            QueueRow(q.song, q.added, q.key == p.key, p.playing, onClick = { Playback.jump(i) }, onMenu = { Ui.menu = Menu(listOf(q.song), if (p.away == null) From.Queue(q.key) else From.Player) }) {
               if (p.away == null) Box(Modifier.size(44.dp).draggableHandle(
                 onDragStarted = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                 onDragStopped = { Playback.move(q.key, items.indexOfFirst { it.key == q.key }); dragging = false },
@@ -666,12 +672,15 @@ private fun QueueList(p: PlayerState, ground: Color) {
 }
 
 @Composable
-private fun QueueRow(s: Song, here: Boolean, playing: Boolean, onClick: () -> Unit, onMenu: () -> Unit, handle: @Composable () -> Unit) =
+private fun QueueRow(s: Song, added: Boolean, here: Boolean, playing: Boolean, onClick: () -> Unit, onMenu: () -> Unit, handle: @Composable () -> Unit) =
   Row(Modifier.fillMaxWidth().dimmed(blocked().song(s)).press(scale = 0.985f, onLong = onMenu, onClick = onClick).height(58.dp).padding(start = 24.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
     Cover(s.coverArt, Modifier.size(42.dp))
     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
       Text(s.title, style = T.body.copy(fontWeight = if (here) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(s.artist.orEmpty(), style = T.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        if (added) Ico(I.mix, Modifier.padding(end = 5.dp).semantics { contentDescription = "Added by smart shuffle" }, 12.dp, c.soft)
+        Text(s.artist.orEmpty(), style = T.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
     }
     if (here) Bars(playing) else if (s.duration > 0) Text(time(s.duration), style = T.figures, color = c.soft)
     handle()

@@ -74,7 +74,7 @@ class Browse(private val service: PlayerService) : MediaLibrarySession.Callback 
   override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
     when (command.customAction) {
       PlayerService.LIKE.customAction -> service.toggleStar()
-      PlayerService.SHUFFLE.customAction -> service.setShuffle(!Queue.shuffled)
+      PlayerService.SHUFFLE.customAction -> service.shuffle()
       else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
     }
     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -121,7 +121,8 @@ class Browse(private val service: PlayerService) : MediaLibrarySession.Callback 
     val picked = found.indexOfFirst { it.id == id.substringAfterLast('|') }
     val (list, kept) = allowed(found, picked, Repo.blocked.value::song)
     val at = kept.coerceAtLeast(0)
-    Queue.shuffled = false
+    Queue.mode = Shuffle.OFF
+    Queue.radio = false
     MediaItemsWithStartPosition(list.mapIndexed { i, s -> Queue.item(s, i.toDouble()) }, at, startPositionMs)
   }
 

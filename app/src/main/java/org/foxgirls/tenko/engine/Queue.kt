@@ -20,26 +20,33 @@ import kotlinx.serialization.Serializable
 /** How many songs right after [current] were asked to play next and are still waiting. [keys] is the whole queue. */
 fun waiting(keys: List<String?>, current: Int, asked: Set<String>): Int = keys.drop(current + 1).takeWhile { it in asked }.size
 
+/** SMART adds songs like the ones around them. */
+enum class Shuffle { OFF, ON, SMART }
+
 /** The play queue. Its order lives in the player; the songs themselves are kept here by id. */
 @UnstableApi
 object Queue {
   val songs = ConcurrentHashMap<String, Song>()
   private val counter = AtomicLong(System.currentTimeMillis())
-  @Volatile var shuffled = false
+  @Volatile var mode = Shuffle.OFF
+  val shuffled get() = mode != Shuffle.OFF
+  /** More songs of the kind follow when it comes to an end. */
+  @Volatile var radio = false
   /** The keys of the songs that were added to play next and have not had their turn. Only for the main thread. */
   private val asked = HashSet<String>()
 
   /** A song that had its turn is one like any other, also when the queue repeats. */
   fun started(m: MediaItem) { asked.remove(key(m)) }
-  private fun waiting(all: List<MediaItem>, current: Int) = waiting(all.map(::key), current, asked)
+  fun waiting(all: List<MediaItem>, current: Int) = waiting(all.map(::key), current, asked)
 
-  fun item(song: Song, order: Double, key: String = counter.incrementAndGet().toString(36)): MediaItem {
+  fun item(song: Song, order: Double, key: String = counter.incrementAndGet().toString(36), added: Boolean = false): MediaItem {
     val id = song.id
     songs[id] = song
     val rg = song.replayGain
     val extras = Bundle().apply {
       putString("k", key)
       putDouble("o", order)
+      if (added) putBoolean("s", true)
       putString("al", song.albumId)
       for ((k, v) in listOf("trackGain" to rg?.trackGain, "albumGain" to rg?.albumGain, "trackPeak" to rg?.trackPeak, "albumPeak" to rg?.albumPeak)) if (v != null) putDouble(k, v)
     }
@@ -55,6 +62,8 @@ object Queue {
   private fun extras(m: MediaItem) = m.mediaMetadata.extras ?: Bundle.EMPTY
   fun key(m: MediaItem?): String? = m?.let { extras(it).getString("k") }
   fun order(m: MediaItem) = extras(m).getDouble("o")
+  /** Whether smart shuffle put it there. */
+  fun added(m: MediaItem) = extras(m).getBoolean("s")
   fun song(m: MediaItem?): Song? = m?.let { songs[it.mediaId] }
   fun items(p: Player): List<MediaItem> = List(p.mediaItemCount) { p.getMediaItemAt(it) }
 
@@ -63,10 +72,11 @@ object Queue {
     return m.buildUpon().setMediaMetadata(m.mediaMetadata.buildUpon().setExtras(e).build()).build()
   }
 
-  fun set(p: Player, list: List<Song>, index: Int, positionMs: Long, shuffle: Boolean) {
+  fun set(p: Player, list: List<Song>, index: Int, positionMs: Long, shuffle: Boolean, radio: Boolean) {
     var items = list.mapIndexed { i, s -> item(s, i.toDouble()) }
     var start = index
-    shuffled = shuffle
+    mode = if (shuffle) Shuffle.ON else Shuffle.OFF
+    this.radio = radio
     asked.clear()
     if (shuffle) {
       if (start < 0) start = items.indices.random()
@@ -79,9 +89,13 @@ object Queue {
 
   private fun trim(items: List<MediaItem>) = songs.keys.retainAll(items.mapTo(HashSet()) { it.mediaId })
 
-  fun setShuffle(p: Player, on: Boolean) {
-    if (on == shuffled) return
-    shuffled = on
+  fun setShuffle(p: Player, to: Shuffle) {
+    val before = mode
+    if (to == before) return
+    mode = to
+    // The order stays as it is; only the songs in between are still to come.
+    if (before == Shuffle.ON && to == Shuffle.SMART) return
+    val on = shuffled
     val cur = p.currentMediaItemIndex
     if (p.mediaItemCount < 2) return
     val all = items(p)
@@ -89,12 +103,12 @@ object Queue {
     // What was asked to play next still does, in either order.
     val until = cur + waiting(all, cur)
     val next = all.subList(cur + 1, until + 1)
-    val rest = all.filterIndexed { i, _ -> i !in cur..until }
-    val before = if (on) emptyList() else rest.filter { order(it) < order(now) }.sortedBy(::order)
+    val rest = all.filterIndexed { i, m -> i !in cur..until && !added(m) }
+    val past = if (on) emptyList() else rest.filter { order(it) < order(now) }.sortedBy(::order)
     val after = if (on) rest.shuffled() else rest.filter { order(it) >= order(now) }.sortedBy(::order)
     // The current song stays where it is, so it plays on without a gap.
     p.replaceMediaItems(cur + 1, all.size, next + after)
-    p.replaceMediaItems(0, cur, before)
+    p.replaceMediaItems(0, cur, past)
   }
 
   /** Adds at the end, or with [next] after the current song and those that were added to play next before. */
@@ -124,12 +138,12 @@ object Queue {
     p.replaceMediaItem(to, reorder(all[to], o))
   }
 
-  @Serializable private data class Entry(val id: String, val order: Double, val next: Boolean = false)
-  @Serializable private data class Saved(val server: String, val shuffled: Boolean, val repeat: Int, val entries: List<Entry>, val songs: List<Song>)
+  @Serializable private data class Entry(val id: String, val order: Double, val next: Boolean = false, val added: Boolean = false)
+  @Serializable private data class Saved(val server: String, val shuffled: Boolean, val repeat: Int, val entries: List<Entry>, val songs: List<Song>, val smart: Boolean = false, val radio: Boolean = false)
 
   fun save(p: Player) {
     val all = items(p)
-    val saved = Saved(Repo.serverId, shuffled, p.repeatMode, all.map { Entry(it.mediaId, order(it), key(it) in asked) }, all.mapTo(LinkedHashSet()) { it.mediaId }.mapNotNull { songs[it] })
+    val saved = Saved(Repo.serverId, shuffled, p.repeatMode, all.map { Entry(it.mediaId, order(it), key(it) in asked, added(it)) }, all.mapTo(LinkedHashSet()) { it.mediaId }.mapNotNull { songs[it] }, mode == Shuffle.SMART, radio)
     savePosition(p)
     writer.execute { runCatching { Config.write("queue.json", json.encodeToString(Saved.serializer(), saved)) } }
   }
@@ -152,9 +166,10 @@ object Queue {
   fun restore(p: Player) {
     val q = saved() ?: return
     val byId = q.songs.associateBy { it.id }
-    val items = q.entries.mapNotNull { e -> byId[e.id]?.let { item(it, e.order) }?.also { if (e.next) asked(listOf(it)) } }
+    val items = q.entries.mapNotNull { e -> byId[e.id]?.let { item(it, e.order, added = e.added) }?.also { if (e.next) asked(listOf(it)) } }
     if (items.isEmpty()) return
-    shuffled = q.shuffled
+    mode = if (q.smart) Shuffle.SMART else if (q.shuffled) Shuffle.ON else Shuffle.OFF
+    radio = q.radio
     p.repeatMode = q.repeat
     p.setMediaItems(items, Repo.prefs.number("index").toInt().coerceIn(0, items.size - 1), Repo.prefs.number("position"))
   }
