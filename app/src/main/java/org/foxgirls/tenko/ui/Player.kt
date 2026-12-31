@@ -40,9 +40,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,7 +60,10 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -71,6 +77,7 @@ import org.foxgirls.tenko.data.Feature
 import org.foxgirls.tenko.data.Lyrics
 import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Song
+import org.foxgirls.tenko.data.Word
 import org.foxgirls.tenko.data.count
 import org.foxgirls.tenko.engine.Actions
 import org.foxgirls.tenko.engine.Connect
@@ -438,6 +445,39 @@ private fun LyricsPane(p: PlayerState, song: Song) {
   Box(Modifier.keepScreenOn()) { Lines(p, l, false) }
 }
 
+private class Place(val boxes: List<Rect>, val rtl: Boolean)
+/** Where a word stands, with one box for each row it runs over. */
+private fun TextLayoutResult.place(w: Word) = Place(
+  (w.from until minOf(w.to, layoutInput.text.length)).groupBy { getLineForOffset(it) }.values.map { row ->
+    val letters = row.map { getBoundingBox(it) }
+    Rect(letters.minOf { it.left }, letters.minOf { it.top }, letters.maxOf { it.right }, letters.maxOf { it.bottom })
+  },
+  getBidiRunDirection(w.from) == ResolvedTextDirection.Rtl,
+)
+
+/** Fills a line of lyrics word by word, each for as long as it is sung. [much] is how far the line is lit. */
+@Composable
+private fun Modifier.sung(words: List<Word>, laid: TextLayoutResult?, color: Color, at: State<Long>, much: () -> Float): Modifier {
+  val places = remember(words, laid) { laid?.let { l -> words.map { l.place(it) } } }
+  val area = remember { Path() }
+  return drawWithContent {
+    drawContent()
+    if (laid == null || places == null || much() <= 0f) return@drawWithContent
+    area.rewind()
+    words.forEachIndexed { n, w ->
+      val place = places[n]
+      var left = w.part(at.value) * place.boxes.sumOf { it.width.toDouble() }.toFloat()
+      for (b in place.boxes) {
+        val wide = minOf(left, b.width)
+        if (wide <= 0f) break
+        area.addRect(if (place.rtl) Rect(b.right - wide, b.top, b.right, b.bottom) else Rect(b.left, b.top, b.left + wide, b.bottom))
+        left -= wide
+      }
+    }
+    clipPath(area) { drawText(laid, color, alpha = much()) }
+  }
+}
+
 @Composable
 private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)? = null) = BoxWithConstraints {
   val list = rememberLazyListState()
@@ -465,11 +505,15 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
       val lit by animateFloatAsState(if (!l.synced) 0.6f else if (i == line) 1f else 0f, tween(260), label = "line")
       // The further from the line that is sung, the softer. Sharp again while someone looks through them.
       val soft by animateFloatAsState(if (!l.synced || free || line < 0) 0f else minOf(kotlin.math.abs(i - line), 4) * 0.8f, tween(320), label = "soft")
-      val ink = if (l.synced) c.foreground.copy(alpha = mix(if (i < line) 0.28f else 0.42f, 1f, lit)) else c.foreground.copy(alpha = 0.9f)
+      val sweep = x.words.isNotEmpty()
+      val ink = if (l.synced) c.foreground.copy(alpha = mix(if (i < line) 0.28f else 0.42f, if (sweep) 0.42f else 1f, lit)) else c.foreground.copy(alpha = 0.9f)
+      var laid by remember(x) { mutableStateOf<TextLayoutResult?>(null) }
       Text(
         x.value.ifBlank { "♪" }, Modifier.fillMaxWidth().then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else if (x.start != null && p.seekable) Modifier.press(scale = 0.98f) { free = false; Playback.seek(x.start) } else Modifier).padding(vertical = if (large) 11.dp else 8.dp)
-          .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null },
-        style = type, color = ink,
+          .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null }
+          // Only the line that is sung needs every frame.
+          .then(if (sweep) Modifier.sung(x.words, laid, c.foreground, if (i == line) position(p) else at) { lit } else Modifier),
+        style = type, color = ink, onTextLayout = { if (sweep) laid = it },
       )
     }
   }

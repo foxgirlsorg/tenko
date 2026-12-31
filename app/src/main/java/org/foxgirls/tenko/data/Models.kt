@@ -91,13 +91,6 @@ data class Station(val id: String, val name: String = "", val streamUrl: String 
 
 data class Genre(val name: String, val songs: Int, val albums: Int, val coverArt: String?)
 
-@Serializable
-data class LyricLine(val start: Long? = null, val value: String = "")
-data class Lyrics(val synced: Boolean, val lines: List<LyricLine>) {
-  /** The line that is being sung at [ms], or -1 before the first. */
-  fun lineAt(ms: Long): Int = lines.indexOfLast { (it.start ?: 0) <= ms }
-}
-
 fun millis(iso: String?): Long = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() ?: runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0
 fun iso(ms: Long): String? = if (ms > 0) Instant.ofEpochMilli(ms).toString() else null
 

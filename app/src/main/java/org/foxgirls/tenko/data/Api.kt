@@ -165,13 +165,8 @@ class Api(val server: Server) {
   fun artistInfo(id: String): ArtistInfo = call("getArtistInfo2", "id" to id, "count" to 12)["artistInfo2"].one()
   fun albumNotes(id: String): String? = (call("getAlbumInfo2", "id" to id) / "albumInfo")?.get("notes")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
 
-  @Serializable private data class Text(val synced: Boolean = false, val offset: Long = 0, val line: List<LyricLine> = emptyList())
-  /** Timed lyrics when there are any, otherwise plain ones. */
-  fun lyrics(id: String): Lyrics? {
-    val all = (call("getLyricsBySongId", "id" to id) / "lyricsList").list<Text>("structuredLyrics").filter { it.line.isNotEmpty() }
-    val best = all.find { it.synced } ?: all.firstOrNull() ?: return null
-    return Lyrics(best.synced, best.line.map { l -> l.copy(start = l.start?.minus(best.offset)) })
-  }
+  /** Asks for the time of every word too, which older servers leave out. */
+  fun lyrics(id: String): Lyrics? = lyricsOf((call("getLyricsBySongId", "id" to id, "enhanced" to true) / "lyricsList").list("structuredLyrics"))
 
   fun stations(): List<Station> = (call("getInternetRadioStations") / "internetRadioStations").list("internetRadioStation")
   fun saveStation(id: String?, name: String, url: String) { call(if (id == null) "createInternetRadioStation" else "updateInternetRadioStation", "id" to id, "name" to name, "streamUrl" to url) }
