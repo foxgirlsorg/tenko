@@ -81,7 +81,7 @@ object Actions {
     val songs = if (found.size >= 5) found.shuffled() else Repo.library.songs(SongQuery("s.artistId = ?", listOf(id), "RANDOM()", 1)).firstOrNull()?.let { listOf(it) + like(it) }
     if (songs == null) Repo.say("There are no songs like this yet.") else tune(name, songs)
   }
-  private fun like(seed: Song) = try { Similar.to(seed) } catch (e: IOException) { Similar.nearby(seed) }
+  private fun like(seed: Song) = try { Similar.like(seed) } catch (e: IOException) { Similar.nearby(seed) }
   private suspend fun tune(name: String, songs: List<Song>) {
     main { Playback.play(songs, picked = 0, radio = true) }
     Repo.say("Radio from $name")

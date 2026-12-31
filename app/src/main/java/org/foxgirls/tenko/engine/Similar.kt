@@ -52,7 +52,7 @@ object Similar {
    * At least [least] songs like [seed]: by their sound if the server has compared it, as AudioMuse-AI does for Navidrome,
    * otherwise whatever it calls similar, and at last from the same shelves here. Blocks; throws when the server cannot be reached.
    */
-  fun to(seed: Song, count: Int = 60, least: Int = 5): List<Song> {
+  fun like(seed: Song, count: Int = 60, least: Int = 5): List<Song> {
     fun ask(work: () -> List<Song>) = try { fit(work().filter { it.id != seed.id }) } catch (e: ServerException) { emptyList() }
     if (Feature.SONIC in Repo.features.value) ask { Repo.api.sonicSimilar(seed.id, count) }.let { if (it.size >= least) return it }
     ask { Repo.api.similar(seed.id, count) }.let { if (it.size >= least) return it }
@@ -80,11 +80,11 @@ object Similar {
       try {
         for (spot in spots) {
           val seed = Queue.song(spot)?.takeUnless { it.isRadio } ?: continue
-          val found = to(seed, 40, 1)
+          val found = like(seed, 40, 1)
           withContext(Dispatchers.Main) { insert(found, spot) }
         }
         if (more && end.isNotEmpty()) {
-          val found = to(end.random())
+          val found = like(end.random())
           withContext(Dispatchers.Main) { extend(found) }
         }
       } catch (e: CancellationException) { throw e } catch (e: Exception) { if (told) Repo.say(e) }
