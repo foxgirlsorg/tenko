@@ -73,7 +73,8 @@ object Similar {
     val all = Queue.items(p)
     val now = p.currentMediaItemIndex
     val spots = if (Queue.mode == Shuffle.SMART) gaps(all.map(Queue::added), now, Queue.waiting(all, now)).map { all[it] } else emptyList()
-    val more = Queue.radio && p.repeatMode == Player.REPEAT_MODE_OFF && all.size - now <= 5
+    // Neither comes to an end, unless the queue is to repeat.
+    val more = (Queue.radio || Queue.mode == Shuffle.SMART) && p.repeatMode == Player.REPEAT_MODE_OFF && all.size - now <= 5
     if (spots.isEmpty() && !more) return
     val end = all.takeLast(10).mapNotNull(Queue::song).filter { !it.isRadio }
     job = Repo.scope.launch {
@@ -83,9 +84,10 @@ object Similar {
           val found = like(seed, 40, 1)
           withContext(Dispatchers.Main) { insert(found, spot) }
         }
-        if (more && end.isNotEmpty()) {
-          val found = like(end.random())
-          withContext(Dispatchers.Main) { extend(found) }
+        // Everything like one song may be in the queue already. Then another one leads on.
+        if (more) for (seed in end.shuffled().take(3)) {
+          val found = like(seed)
+          if (withContext(Dispatchers.Main) { extend(found) }) break
         }
       } catch (e: CancellationException) { throw e } catch (e: Exception) { if (told) Repo.say(e) }
     }
@@ -102,8 +104,12 @@ object Similar {
     p.addMediaItem(at + 1, Queue.item(song, Queue.order(spot) + 0.5, added = true))
   }
 
-  private fun extend(found: List<Song>) {
-    val p = PlayerService.instance?.player ?: return
-    if (Queue.radio) Queue.add(p, fresh(found, Queue.items(p).mapNotNull(Queue::song)).take(25), false)
+  /** Returns whether that is enough. What smart shuffle adds leaves again with it; a radio keeps its songs. */
+  private fun extend(found: List<Song>): Boolean {
+    val p = PlayerService.instance?.player ?: return true
+    if (p.mediaItemCount == 0 || !Queue.radio && Queue.mode != Shuffle.SMART) return true
+    val songs = fresh(found, Queue.items(p).mapNotNull(Queue::song)).take(25)
+    Queue.add(p, songs, false, added = !Queue.radio)
+    return songs.isNotEmpty()
   }
 }

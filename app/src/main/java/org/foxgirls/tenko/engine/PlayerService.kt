@@ -319,7 +319,7 @@ class PlayerService : MediaLibraryService() {
   private val listener = object : Player.Listener {
     override fun onEvents(p: Player, e: Player.Events) {
       if (e.contains(Player.EVENT_TIMELINE_CHANGED)) { showQueue(); saveSoon() }
-      if (e.contains(Player.EVENT_REPEAT_MODE_CHANGED)) saveSoon()
+      if (e.contains(Player.EVENT_REPEAT_MODE_CHANGED)) { saveSoon(); Similar.fill(player) }
       push()
       if (e.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) refresh()
     }

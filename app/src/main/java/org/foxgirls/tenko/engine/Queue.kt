@@ -111,8 +111,8 @@ object Queue {
     p.replaceMediaItems(0, cur, past)
   }
 
-  /** Adds at the end, or with [next] after the current song and those that were added to play next before. */
-  fun add(p: Player, list: List<Song>, next: Boolean) {
+  /** Adds at the end, or with [next] after the current song and those that were added to play next before. [added] is for smart shuffle. */
+  fun add(p: Player, list: List<Song>, next: Boolean, added: Boolean = false) {
     val all = items(p)
     if (next && all.isNotEmpty()) {
       val at = p.currentMediaItemIndex + waiting(all, p.currentMediaItemIndex)
@@ -121,7 +121,7 @@ object Queue {
       p.addMediaItems(at + 1, asked(list.mapIndexed { i, s -> item(s, from + (to - from) * (i + 1) / (list.size + 1)) }))
     } else {
       val last = all.maxOfOrNull(::order) ?: -1.0
-      val items = list.mapIndexed { i, s -> item(s, last + 1 + i) }
+      val items = list.mapIndexed { i, s -> item(s, last + 1 + i, added = added) }
       p.addMediaItems(if (next) asked(items) else items)
     }
   }
