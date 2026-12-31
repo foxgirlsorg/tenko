@@ -143,6 +143,8 @@ fun Root() {
       androidx.compose.animation.Crossfade(session?.server?.id, animationSpec = tween(350), label = "session") { id -> if (id == null) Login() else key(id) { Arrive { Shell() } } }
       CoverView()
       Notes(Modifier.align(Alignment.BottomCenter))
+      VolumeKeys()
+      VolumeNote(Modifier.align(Alignment.TopCenter))
     }
   }
 }

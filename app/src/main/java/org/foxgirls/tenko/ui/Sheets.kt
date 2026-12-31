@@ -54,6 +54,7 @@ fun Sheet(onClose: () -> Unit, title: String? = null, scroll: Boolean = true, co
     onClose, sheetState = state, containerColor = c.popover, contentColor = c.foreground, tonalElevation = 0.dp, scrimColor = Color.Black.copy(alpha = 0.6f), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).background(c.input, CircleShape)) },
   ) {
+    VolumeKeys()
     if (title != null) Text(title, Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp).semantics { heading() }, style = T.section, maxLines = 2, overflow = TextOverflow.Ellipsis)
     Column(if (scroll) Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 10.dp) else Modifier.weight(1f, false)) { content(close) }
   }

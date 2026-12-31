@@ -35,6 +35,8 @@ object I {
   val eq = L.lucide_ic_sliders_vertical
   val moon = L.lucide_ic_moon
   val cast = L.lucide_ic_cast
+  val volume = L.lucide_ic_volume_2
+  val muted = L.lucide_ic_volume_x
   val devices = L.lucide_ic_monitor_speaker
   val download = L.lucide_ic_download
   val downloaded = L.lucide_ic_circle_check

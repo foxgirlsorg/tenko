@@ -17,6 +17,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,6 +89,12 @@ fun remoteDevice(devices: List<Device>, me: String, chosen: String?, localPlayin
   return others.find { it.id == chosen } ?: others.find { it.state?.playing == true && it.state.songId.isNotEmpty() }
 }
 
+/** A volume that the device [target] was asked for and has not reported yet. After [until] its own report counts again. */
+data class Asked(val target: String, val volume: Double, val until: Long)
+
+/** How loud a device is, from 0 to 1, or is about to be. Null when it did not say. */
+fun volumeOf(d: Device, asked: Asked?): Double? = d.state?.let { if (asked?.target == d.id) asked.volume else it.volume }
+
 /** Lists the account's players, takes their commands and controls them. */
 @OptIn(UnstableApi::class, ExperimentalCoroutinesApi::class)
 object Connect {
@@ -114,6 +121,7 @@ object Connect {
     if (job?.isActive == true) return
     job = Repo.scope.launch {
       launch { listen() }
+      launch { turn() }
       launch(Dispatchers.Main) { tick() }
     }
   }
@@ -228,6 +236,46 @@ object Connect {
 
   fun send(target: String, command: Command) = post("connectCommand", "target" to target, "command" to json.encodeToString(Command.serializer(), command), failed = "That device is not reachable.")
 
+  private val mutableAsked = MutableStateFlow<Asked?>(null)
+  val asked: StateFlow<Asked?> = mutableAsked.asStateFlow()
+  private val mutableTurned = MutableStateFlow(0)
+  /** Counts the presses of the volume keys that went to another device. */
+  val turned: StateFlow<Int> = mutableTurned.asStateFlow()
+  /** Only the latest is kept, so that a moving finger does not leave a trail of old volumes behind. */
+  private val volumes = Channel<Asked>(Channel.CONFLATED)
+
+  /** Sends the volumes one after another, since they could overtake each other otherwise. */
+  private suspend fun turn() {
+    for (a in volumes) {
+      try {
+        Repo.api.call("connectCommand", "deviceId" to deviceId, "target" to a.target, "command" to json.encodeToString(Command.serializer(), Command("volume", volume = a.volume)))
+      } catch (e: Exception) {
+        mutableAsked.compareAndSet(a, null)
+        Repo.say("That device is not reachable.")
+      }
+      delay(120)
+    }
+  }
+
+  /** The volume of the device that is controlled. Null when there is none, or it did not say. */
+  fun volume(): Double? = remote()?.let { volumeOf(it, asked.value) }
+
+  fun setVolume(volume: Double) {
+    val target = remote()?.id ?: return
+    val a = Asked(target, volume.coerceIn(0.0, 1.0), SystemClock.elapsedRealtime() + 5000)
+    mutableAsked.value = a
+    volumes.trySend(a)
+  }
+
+  /** One press of a volume key; [way] is 1 or -1. False when no other device is controlled. */
+  fun louder(way: Int): Boolean {
+    val now = volume() ?: return false
+    // Most phones have 15 steps, so this is one of them.
+    setVolume(now + way / 15.0)
+    mutableTurned.update { it + 1 }
+    return true
+  }
+
   /** [action] is create, join, leave, invite or guestControl. */
   fun session(action: String, vararg query: Pair<String, Any?>) = post("connectSession", "action" to action, *query, failed = "That did not work. Check the session code.")
 
@@ -338,6 +386,11 @@ object Connect {
         sentAt = now
       }
       finishMove(s, now)
+      asked.value?.let { a ->
+        val there = s.snapshot.devices.find { it.id == a.target }?.state?.volume
+        // A phone rounds to its own steps, so the report is rarely the very same number.
+        if (now > a.until || there != null && abs(there - a.volume) < 0.04) mutableAsked.compareAndSet(a, null)
+      }
       // Playing here ends the control of another device; a shown one stays shown after a pause.
       val remote = remote(s)
       val chosen = if (here.playing) null else remote?.id ?: s.chosen

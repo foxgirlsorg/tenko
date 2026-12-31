@@ -1,11 +1,13 @@
 package org.foxgirls.tenko
 
+import org.foxgirls.tenko.engine.Asked
 import org.foxgirls.tenko.engine.Device
 import org.foxgirls.tenko.engine.DeviceState
 import org.foxgirls.tenko.engine.QUEUE_LIMIT
 import org.foxgirls.tenko.engine.positionNow
 import org.foxgirls.tenko.engine.queueWindow
 import org.foxgirls.tenko.engine.remoteDevice
+import org.foxgirls.tenko.engine.volumeOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,6 +24,14 @@ class ConnectTest {
     val (ids, at) = queueWindow(List(700) { "t$it" }, 650)
     assertEquals(QUEUE_LIMIT, ids.size)
     assertEquals("t650", ids[at])
+  }
+
+  @Test fun theAskedVolumeCountsForItsDeviceOnly() {
+    val tv = Device("tv", state = DeviceState(volume = 0.5))
+    assertEquals(0.5, volumeOf(tv, null)!!, 0.001)
+    assertEquals(0.8, volumeOf(tv, Asked("tv", 0.8, 0))!!, 0.001)
+    assertEquals(0.5, volumeOf(tv, Asked("pc", 0.8, 0))!!, 0.001)
+    assertNull(volumeOf(Device("tv"), Asked("tv", 0.8, 0)))
   }
 
   @Test fun theRemoteIsShownOnlyWhileThisPhoneIsQuiet() {

@@ -48,6 +48,7 @@ fun DevicesSheet() = Sheet({ Ui.devices = false }, "Connect") { close ->
   for (d in s.snapshot.devices.sortedByDescending { it.id == Connect.deviceId }) {
     val here = d.id == Connect.deviceId
     Line(if (here) "This phone" else d.name, hint = d.state?.takeIf { it.songId.isNotEmpty() }?.let { "${it.title} · ${it.artist}" }, chosen = d.id == active, enabled = !guest) { close { Connect.transfer(d.id) } }
+    if (d.id == remote?.id) VolumeSlider(d)
   }
   if (!s.online) return@Sheet
 
