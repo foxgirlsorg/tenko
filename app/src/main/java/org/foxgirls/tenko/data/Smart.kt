@@ -41,7 +41,21 @@ data class Smart(val id: String, val name: String, val root: Rule, val sort: Sma
   }
 
   companion object {
-    fun like(v: String) = v.replace(Regex("""[\\%_]""")) { "\\" + it.value }
+    /**
+     * [v] as a pattern for GLOB that takes every letter in either case. LIKE and NOCASE do so for the English ones
+     * only, and the case functions of SQLite are no better.
+     */
+    fun glob(v: String) = buildString {
+      for (c in v.codePoints().toArray()) {
+        val upper = Character.toUpperCase(c)
+        val all = linkedSetOf(c, upper, Character.toLowerCase(c), Character.toLowerCase(upper))
+        // In brackets, what has a meaning in a pattern stands for itself.
+        val bare = all.size == 1 && c != '*'.code && c != '?'.code && c != '['.code
+        if (!bare) append('[')
+        for (x in all) appendCodePoint(x)
+        if (!bare) append(']')
+      }
+    }
 
     /** A condition without a usable value says nothing, so it is left out rather than matching nothing. */
     private fun sql(r: Rule, args: MutableList<Any>, now: Long): String? {
@@ -73,11 +87,11 @@ data class Smart(val id: String, val name: String, val root: Rule, val sort: Sma
         Kind.TEXT -> {
           if (text.isEmpty()) return null
           when (r.op) {
-            Op.IS -> { args += text; "COALESCE($f, '') = ? COLLATE NOCASE" }
-            Op.IS_NOT -> { args += text; "COALESCE($f, '') <> ? COLLATE NOCASE" }
-            Op.STARTS -> { args += "${like(text)}%"; "COALESCE($f, '') LIKE ? ESCAPE '\\'" }
-            Op.LACKS -> { args += "%${like(text)}%"; "COALESCE($f, '') NOT LIKE ? ESCAPE '\\'" }
-            else -> { args += "%${like(text)}%"; "COALESCE($f, '') LIKE ? ESCAPE '\\'" }
+            Op.IS -> { args += glob(text); "COALESCE($f, '') GLOB ?" }
+            Op.IS_NOT -> { args += glob(text); "COALESCE($f, '') NOT GLOB ?" }
+            Op.STARTS -> { args += "${glob(text)}*"; "COALESCE($f, '') GLOB ?" }
+            Op.LACKS -> { args += "*${glob(text)}*"; "COALESCE($f, '') NOT GLOB ?" }
+            else -> { args += "*${glob(text)}*"; "COALESCE($f, '') GLOB ?" }
           }
         }
       }

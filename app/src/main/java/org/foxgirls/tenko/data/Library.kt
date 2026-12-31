@@ -262,16 +262,16 @@ class Library(driver: SQLiteDriver, file: String) : AutoCloseable {
   fun deleteSmart(id: String) = run("DELETE FROM smart WHERE id = ?", id)
 
   data class Found(val songs: List<Song> = emptyList(), val albums: List<Album> = emptyList(), val artists: List<Artist> = emptyList())
-  /** Every word has to appear somewhere in the names; songs with it in the title come first. */
+  /** Every word has to appear somewhere in the names, in upper or lower case; songs with it in the title come first. */
   fun search(text: String): Found {
     val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(6)
     if (words.isEmpty()) return Found()
-    val like = words.map { "%${Smart.like(it)}%" }
-    fun has(vararg columns: String) = words.joinToString(" AND ") { "(${columns.joinToString(" || ' ' || ") { c -> "COALESCE($c, '')" }}) LIKE ? ESCAPE '\\'" }
+    val globs = words.map { "*${Smart.glob(it)}*" }
+    fun has(vararg columns: String) = words.joinToString(" AND ") { "(${columns.joinToString(" || ' ' || ") { c -> "COALESCE($c, '')" }}) GLOB ?" }
     return Found(
-      songs(SongQuery(has("s.title", "s.artist", "s.album"), like + listOf(like[0], like[0].drop(1)), "(s.title LIKE ? ESCAPE '\\') DESC, (s.title LIKE ? ESCAPE '\\') DESC, s.playCount DESC, s.title COLLATE NOCASE", 60)),
-      albums(has("a.name", "a.artist"), like, limit = 24),
-      artists(has("a.name"), like, limit = 12),
+      songs(SongQuery(has("s.title", "s.artist", "s.album"), globs + listOf(globs[0], globs[0].drop(1)), "(s.title GLOB ?) DESC, (s.title GLOB ?) DESC, s.playCount DESC, s.title COLLATE NOCASE", 60)),
+      albums(has("a.name", "a.artist"), globs, limit = 24),
+      artists(has("a.name"), globs, limit = 12),
     )
   }
 
