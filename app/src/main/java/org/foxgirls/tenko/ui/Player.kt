@@ -1,5 +1,6 @@
 package org.foxgirls.tenko.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -42,11 +43,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -455,26 +463,55 @@ private fun TextLayoutResult.place(w: Word) = Place(
   getBidiRunDirection(w.from) == ResolvedTextDirection.Rtl,
 )
 
-/** Fills a line of lyrics word by word, each for as long as it is sung. [much] is how far the line is lit. */
+/** How long the haze around a word takes to clear once it has been sung, in ms */
+private const val HAZE = 450f
+
+/**
+ * Fills a line of lyrics word by word, each for as long as it is sung. The light has no edge: it comes in as a blur
+ * that sharpens behind it. [much] is how far the line is lit.
+ */
 @Composable
 private fun Modifier.sung(words: List<Word>, laid: TextLayoutResult?, color: Color, at: State<Long>, much: () -> Float): Modifier {
   val places = remember(words, laid) { laid?.let { l -> words.map { l.place(it) } } }
   val area = remember { Path() }
+  val haze = rememberGraphicsLayer()
   return drawWithContent {
     drawContent()
-    if (laid == null || places == null || much() <= 0f) return@drawWithContent
-    area.rewind()
-    words.forEachIndexed { n, w ->
-      val place = places[n]
-      var left = w.part(at.value) * place.boxes.sumOf { it.width.toDouble() }.toFloat()
-      for (b in place.boxes) {
-        val wide = minOf(left, b.width)
-        if (wide <= 0f) break
-        area.addRect(if (place.rtl) Rect(b.right - wide, b.top, b.right, b.bottom) else Rect(b.left, b.top, b.left + wide, b.bottom))
-        left -= wide
+    val lit = much()
+    if (laid == null || places == null || lit <= 0f) return@drawWithContent
+    val ms = at.value
+    val reach = 30.dp.toPx()
+    // Before Android 12 there is no blur, and the soft edge has to do.
+    if (Build.VERSION.SDK_INT >= 31 && words.any { ms > it.start && ms < it.end + HAZE }) {
+      val r = 7.dp.toPx()
+      haze.renderEffect = BlurEffect(r, r, TileMode.Decal)
+      haze.record {
+        words.forEachIndexed { n, w ->
+          val left = minOf((ms - w.start) / 150f, 1f - (ms - w.end) / HAZE, 1f)
+          // Its edge is steeper than that of the letters, so the blur runs ahead of them.
+          if (left > 0f) light(laid, places[n], color, w.part(ms), reach, reach / 3, lit * left)
+        }
       }
+      drawLayer(haze)
     }
-    clipPath(area) { drawText(laid, color, alpha = much()) }
+    area.rewind()
+    words.forEachIndexed { n, w -> if (w.part(ms) >= 1f) places[n].boxes.forEach { area.addRect(it) } }
+    clipPath(area) { drawText(laid, color, alpha = lit) }
+    words.forEachIndexed { n, w -> val part = w.part(ms); if (part > 0f && part < 1f) light(laid, places[n], color, part, reach, reach, lit) }
+  }
+}
+
+/** Lights [part] of a word, fading out over the last [edge]. It ends [reach] past the word, so that all of it is lit by then. */
+private fun DrawScope.light(laid: TextLayoutResult, place: Place, color: Color, part: Float, reach: Float, edge: Float, alpha: Float) {
+  var head = part * (place.boxes.sumOf { it.width.toDouble() }.toFloat() + reach)
+  for (b in place.boxes) {
+    if (head <= 0f) break
+    val from = if (place.rtl) b.right - head + edge else b.left + head - edge
+    val to = if (place.rtl) b.right - head else b.left + head
+    // A gradient is always given from left to right.
+    val brush = if (place.rtl) Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color), to, from) else Brush.horizontalGradient(listOf(color, color.copy(alpha = 0f)), from, to)
+    clipRect(b.left, b.top, b.right, b.bottom) { drawText(laid, brush, alpha = alpha) }
+    head -= b.width
   }
 }
 
