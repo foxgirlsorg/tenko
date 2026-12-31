@@ -85,6 +85,8 @@ object Ui {
   /** Opens or closes the full player */
   var player by mutableStateOf(false)
   var full by mutableStateOf(false)
+  /** The queue over the full player */
+  var queue by mutableStateOf(false)
   /** The cover that is looked at in its full size */
   var cover by mutableStateOf<String?>(null)
 }

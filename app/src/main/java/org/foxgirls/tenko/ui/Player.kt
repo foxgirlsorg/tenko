@@ -56,6 +56,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +66,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -75,6 +79,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.keepScreenOn
@@ -98,7 +103,7 @@ import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-private enum class Pane { COVER, LYRICS, QUEUE }
+private enum class Pane { COVER, LYRICS }
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 /** 0 before [a], 1 after [b] */
 private fun ramp(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
@@ -116,10 +121,16 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
   var thrown by remember { mutableFloatStateOf(0f) }
   val scope = rememberCoroutineScope()
   var pane by remember { mutableStateOf(Pane.COVER) }
-  /** How far the cover has made way for the lyrics or the queue */
-  val away = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
-  LaunchedEffect(pane) { away.animateTo(if (pane == Pane.COVER) 0f else 1f, spring(0.9f, 340f)) }
+  /** How far the queue has been pulled up over the player */
+  val shelf = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
+  var flung by remember { mutableFloatStateOf(0f) }
+  LaunchedEffect(Ui.queue) {
+    val speed = if (flung != 0f) flung else shelf.velocity
+    flung = 0f
+    shelf.animateTo(if (Ui.queue) 1f else 0f, spring(0.9f, 320f), speed)
+  }
   LaunchedEffect(Ui.player) {
+    if (!Ui.player) Ui.queue = false
     val speed = if (thrown != 0f) thrown else open.velocity
     thrown = 0f
     open.animateTo(if (Ui.player) 1f else 0f, spring(0.9f, 320f), speed)
@@ -147,24 +158,25 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
       val up = if (abs(v) > 900) v < 0 else open.value > 0.5f
       if (up == Ui.player) scope.launch { open.animateTo(if (up) 1f else 0f, spring(0.9f, 320f), -v / rest) } else { thrown = -v / rest; Ui.player = up }
     }
-    val pull = with(LocalDensity.current) { 280.dp.toPx() }
+    fun shelve(v: Float) {
+      val up = if (abs(v) > 900) v < 0 else shelf.value > if (Ui.queue) 0.75f else 0.25f
+      if (up == Ui.queue) scope.launch { shelf.animateTo(if (up) 1f else 0f, spring(0.9f, 320f), -v / h) } else { flung = -v / h; Ui.queue = up }
+    }
     // The pull that opens the player ends there: only the next one gets to the queue.
     var opened by remember { mutableStateOf(false) }
     val drag = Modifier.draggable(rememberDraggableState { d ->
       scope.launch {
-        if (opened && pane == Pane.COVER && open.value >= 1f && (d < 0 || away.value > 0f)) away.snapTo((away.value - d / pull).coerceIn(0f, 1f))
+        if (opened && open.value >= 1f && (d < 0 || shelf.value > 0f)) shelf.snapTo((shelf.value - d / h).coerceIn(0f, 1f))
         else open.snapTo((open.value - d / rest).coerceIn(0f, 1f))
       }
-    }, Orientation.Vertical, onDragStarted = { opened = Ui.player && open.value >= 1f }, onDragStopped = { v ->
-      if (opened && open.value >= 1f && (pane == Pane.LYRICS && v < -900 || pane == Pane.COVER && away.value > 0f)) {
-        val up = if (abs(v) > 900) v < 0 else away.value > 0.35f
-        if (up) pane = Pane.QUEUE else scope.launch { away.animateTo(0f, spring(0.9f, 340f)) }
-      } else settleAt(v)
-    })
-    if (Ui.player && pane == Pane.COVER) PredictiveBackHandler { events ->
+    }, Orientation.Vertical, onDragStarted = { opened = Ui.player && open.value >= 1f }, onDragStopped = { v -> if (shelf.value > 0f) shelve(v) else settleAt(v) })
+    if (Ui.player && !Ui.queue && pane == Pane.COVER) PredictiveBackHandler { events ->
       try { events.collect { open.snapTo(1 - 0.35f * it.progress) }; Ui.player = false } catch (e: CancellationException) { open.animateTo(1f, settle()); throw e }
     }
-    BackHandler(Ui.player && pane != Pane.COVER) { pane = Pane.COVER }
+    BackHandler(Ui.player && !Ui.queue && pane != Pane.COVER) { pane = Pane.COVER }
+    if (Ui.player && Ui.queue) PredictiveBackHandler { events ->
+      try { events.collect { shelf.snapTo(1 - 0.35f * it.progress) }; Ui.queue = false } catch (e: CancellationException) { shelf.animateTo(1f, settle()); throw e }
+    }
 
     val moving by remember { derivedStateOf { open.value > 0.001f } }
     // The sheet: from a strip with round corners over the tab bar to the whole screen
@@ -175,7 +187,7 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
     Box(Modifier.padding(start = rail - off).fillMaxWidth().graphicsLayer {
       val o = open.value
       translationY = mix(rest, 0f, o)
-    }.height(if (whole) maxHeight else MINI_HEIGHT).then(drag)) {
+    }.height(if (whole) maxHeight else MINI_HEIGHT).then(if (Ui.queue) Modifier.clearAndSetSemantics {} else Modifier).then(drag)) {
       val side = 10.dp
       val card = c.card
       val ground = ground(tint(song.coverArt))
@@ -187,8 +199,27 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
         drawRoundRect(androidx.compose.ui.graphics.lerp(card, ground, ramp(o, 0f, 0.6f)), Offset(x, 0f), Size(size.width - x - z, mix(MINI_HEIGHT.toPx(), h, ramp(o, 0f, 0.35f))), CornerRadius(r))
       }
       Mini(p, song, Modifier.padding(start = side + off, end = side + end).graphicsLayer { alpha = 1 - ramp(open.value, 0f, 0.25f) }.then(if (Ui.player) Modifier.clearAndSetSemantics {} else Modifier)) { Ui.player = true }
-      if (whole) this@BoxWithConstraints.Full(p, song, pane, { pane = it }, { open.value }, { away.value }, foot, rail, drag)
+      if (whole) this@BoxWithConstraints.Full(p, song, pane, { pane = it }, { open.value }, foot, rail, drag)
       else Cover(song.coverArt, Modifier.padding(start = side + 8.dp, top = 8.dp).size(MINI_HEIGHT - 16.dp))
+    }
+    val shelved by remember { derivedStateOf { shelf.value > 0.001f } }
+    if (shelved || Ui.queue) {
+      // At its top the list hands the finger over, and pulling on takes the whole queue down.
+      val pulls = remember(h) {
+        object : NestedScrollConnection {
+          private fun pull(y: Float): Offset { scope.launch { shelf.snapTo((shelf.value - y / h).coerceIn(0f, 1f)) }; return Offset(0f, y) }
+          override fun onPreScroll(available: Offset, source: NestedScrollSource) = if (source == NestedScrollSource.UserInput && available.y < 0 && shelf.value < 1f) pull(available.y) else Offset.Zero
+          override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = if (source == NestedScrollSource.UserInput && available.y > 0) pull(available.y) else Offset.Zero
+          override suspend fun onPreFling(available: Velocity): Velocity { if (shelf.value >= 1f) return Velocity.Zero; shelve(available.y); return available }
+        }
+      }
+      Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black, alpha = 0.5f * shelf.value) }
+      QueueView(p, song, foot, Modifier.graphicsLayer {
+        translationY = (1 - shelf.value) * size.height
+        val r = 20.dp.toPx() * (1 - ramp(shelf.value, 0.85f, 1f))
+        shape = RoundedCornerShape(topStart = r, topEnd = r)
+        clip = r > 0f
+      }.nestedScroll(pulls).draggable(rememberDraggableState { d -> scope.launch { shelf.snapTo((shelf.value - d / h).coerceIn(0f, 1f)) } }, Orientation.Vertical, onDragStopped = { shelve(it) }))
     }
     AnimatedVisibility(Ui.full && Ui.player, enter = fadeIn(tween(260)) + scaleIn(tween(320), 0.96f), exit = fadeOut(tween(200)) + scaleOut(tween(240), 0.96f)) { Fullscreen(p, song) }
   }
@@ -229,11 +260,11 @@ private fun ground(tint: Tint, much: Float = 1f): Color {
 }
 
 /**
- * One stage and what belongs under it. The stage holds the cover, the lyrics or the queue; title and controls never
+ * One stage and what belongs under it. The stage holds the cover or the lyrics; title and controls never
  * move. What is needed once in a while is in the menu.
  */
 @Composable
-private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane, onPane: (Pane) -> Unit, open: () -> Float, away: () -> Float, foot: Dp, rail: Dp, drag: Modifier) {
+private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane, onPane: (Pane) -> Unit, open: () -> Float, foot: Dp, rail: Dp, drag: Modifier) {
   val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val wide = isWide()
   val w = maxWidth
@@ -250,7 +281,7 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
   val big = if (wide) sleeve else minOf(width - 48.dp, stageHeight - 24.dp)
   val bigX = stageX + (stageWidth - big) / 2
   val bigY = if (wide) (h - big) / 2 else stageTop + (stageHeight - big) / 2
-  val aside by remember { derivedStateOf { away() > 0.01f } }
+  val away by animateFloatAsState(if (pane == Pane.COVER) 0f else 1f, spring(0.9f, 340f), label = "pane")
   val tint = tint(song.coverArt)
   val ground = ground(tint)
   val ink = readable(tint.fill, ground)
@@ -267,14 +298,14 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
   LaunchedEffect(p.key) { drift.snapTo(0f) }
   Box(Modifier.size(big).graphicsLayer {
     val o = open()
-    val s = mix((MINI_HEIGHT - 16.dp).toPx(), size.width * (1 - 0.06f * away()), o) / size.width
-    val inset = size.width * 0.03f * away() * o
+    val s = mix((MINI_HEIGHT - 16.dp).toPx(), size.width * (1 - 0.06f * away), o) / size.width
+    val inset = size.width * 0.03f * away * o
     transformOrigin = TransformOrigin(0f, 0f)
     scaleX = s
     scaleY = s
     translationX = mix((18.dp + rail).toPx(), bigX.toPx() + inset, o) + drift.value
     translationY = mix(8.dp.toPx(), bigY.toPx() + inset, o)
-    alpha = 1 - away() * ramp(o, 0.4f, 0.9f)
+    alpha = 1 - away * ramp(o, 0.4f, 0.9f)
   }.pointerInput(Unit) {
     val far = size.width * 0.28f
     detectHorizontalDragGestures(onDragCancel = { scope.launch { drift.animateTo(0f, settle()) } }, onDragEnd = {
@@ -302,13 +333,8 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
     }
   }
 
-  // Lyrics and queue, in the same place
-  if (pane != Pane.COVER || aside) Box(Modifier.padding(start = stageX, top = stageTop).size(stageWidth, stageHeight).graphicsLayer { alpha = ramp(away(), 0.3f, 1f) * ramp(open(), 0.6f, 1f); translationY = (1 - away()) * 48.dp.toPx() }.clipToBounds()) {
-    // Without a choice it is the queue that is being pulled up.
-    var last by remember { mutableStateOf(if (pane == Pane.COVER) Pane.QUEUE else pane) }
-    if (pane != Pane.COVER) last = pane
-    AnimatedContent(last, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) }, label = "panes") { if (it == Pane.LYRICS) LyricsPane(p, song) else QueuePane(p, ground) }
-  }
+  // The lyrics, in the same place
+  if (pane != Pane.COVER || away > 0.01f) Box(Modifier.padding(start = stageX, top = stageTop).size(stageWidth, stageHeight).graphicsLayer { alpha = ramp(away, 0.3f, 1f) * ramp(open(), 0.6f, 1f); translationY = (1 - away) * 24.dp.toPx() }.clipToBounds()) { LyricsPane(p, song) }
 
   Column(Modifier.padding(start = left).width(width).align(if (wide) Alignment.CenterStart else Alignment.BottomStart).then(if (wide) Modifier.heightIn(max = 460.dp).fillMaxHeight().padding(top = 36.dp, start = 12.dp, end = 12.dp) else Modifier).padding(bottom = foot + 6.dp).then(late(0.45f, 0.9f)).then(if (wide) Modifier else drag)) {
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -327,7 +353,7 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
       IconButton(I.lyrics, "Lyrics", color = if (pane == Pane.LYRICS) hi else lo, on = pane == Pane.LYRICS) { onPane(if (pane == Pane.LYRICS) Pane.COVER else Pane.LYRICS) }
       IconButton(I.full, "Full screen", color = lo) { Ui.full = true }
       if (connect) IconButton(I.devices, "Devices", color = if (p.away != null) c.primary else lo) { Ui.devices = true }
-      IconButton(I.queue, "Queue", color = if (pane == Pane.QUEUE) hi else lo, on = pane == Pane.QUEUE) { onPane(if (pane == Pane.QUEUE) Pane.COVER else Pane.QUEUE) }
+      IconButton(I.queue, "Queue", color = lo) { Ui.queue = true }
       IconButton(I.more, "More", color = lo) { Ui.menu = Menu(listOf(song), From.Player) }
     }
   }
@@ -578,8 +604,27 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
   }
 }
 
+/** The queue is a view of its own over the player. [modifier] moves it. */
 @Composable
-private fun QueuePane(p: PlayerState, ground: Color) {
+private fun QueueView(p: PlayerState, song: Song, foot: Dp, modifier: Modifier) {
+  val wide = isWide()
+  val (edgeLeft, edgeRight) = edges()
+  val tint = tint(song.coverArt)
+  val ground = ground(tint)
+  val top = if (wide) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  Box(modifier.fillMaxSize().background(ground).padding(start = edgeLeft, end = edgeRight, top = top, bottom = foot + 6.dp), Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+      Box(Modifier.fillMaxWidth().height(32.dp).press(scale = 0.9f, label = "Close the queue") { Ui.queue = false }, Alignment.Center) {
+        Box(Modifier.size(36.dp, 4.dp).background(c.foreground.copy(alpha = 0.28f), RoundedCornerShape(2.dp)))
+      }
+      Box(Modifier.weight(1f).clipToBounds()) { QueueList(p, ground) }
+      Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = if (wide) 2.dp else 10.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { Buttons(p, readable(tint.fill, ground), wide) }
+    }
+  }
+}
+
+@Composable
+private fun QueueList(p: PlayerState, ground: Color) {
   val queue by Connect.shownQueue.collectAsStateWithLifecycle()
   var items by remember { mutableStateOf(queue) }
   var dragging by remember { mutableStateOf(false) }
@@ -592,7 +637,10 @@ private fun QueuePane(p: PlayerState, ground: Color) {
   }
   val left = queue.drop(p.index + 1).sumOf { it.song.duration }
   Column {
-    Text("${p.index + 1} of ${count(p.count, "song")}" + if (left > 0) ", ${length(left)} to come" else "", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp), style = T.small, color = c.soft)
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+      Text("Queue", Modifier.weight(1f).alignByBaseline().semantics { heading() }, style = T.section)
+      Text("${p.index + 1} of ${count(p.count, "song")}" + if (left > 0) ", ${length(left)} to come" else "", Modifier.alignByBaseline(), style = T.small, color = c.soft)
+    }
     LazyColumn(Modifier.fillMaxSize(), list) {
       itemsIndexed(items, key = { _, q -> q.key }) { i, q ->
         ReorderableItem(order, q.key) { held ->
