@@ -116,6 +116,9 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
   var thrown by remember { mutableFloatStateOf(0f) }
   val scope = rememberCoroutineScope()
   var pane by remember { mutableStateOf(Pane.COVER) }
+  /** How far the cover has made way for the lyrics or the queue */
+  val away = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
+  LaunchedEffect(pane) { away.animateTo(if (pane == Pane.COVER) 0f else 1f, spring(0.9f, 340f)) }
   LaunchedEffect(Ui.player) {
     val speed = if (thrown != 0f) thrown else open.velocity
     thrown = 0f
@@ -144,7 +147,20 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
       val up = if (abs(v) > 900) v < 0 else open.value > 0.5f
       if (up == Ui.player) scope.launch { open.animateTo(if (up) 1f else 0f, spring(0.9f, 320f), -v / rest) } else { thrown = -v / rest; Ui.player = up }
     }
-    val drag = Modifier.draggable(rememberDraggableState { d -> scope.launch { open.snapTo((open.value - d / rest).coerceIn(0f, 1f)) } }, Orientation.Vertical, onDragStopped = { settleAt(it) })
+    val pull = with(LocalDensity.current) { 280.dp.toPx() }
+    // The pull that opens the player ends there: only the next one gets to the queue.
+    var opened by remember { mutableStateOf(false) }
+    val drag = Modifier.draggable(rememberDraggableState { d ->
+      scope.launch {
+        if (opened && pane == Pane.COVER && open.value >= 1f && (d < 0 || away.value > 0f)) away.snapTo((away.value - d / pull).coerceIn(0f, 1f))
+        else open.snapTo((open.value - d / rest).coerceIn(0f, 1f))
+      }
+    }, Orientation.Vertical, onDragStarted = { opened = Ui.player && open.value >= 1f }, onDragStopped = { v ->
+      if (opened && open.value >= 1f && (pane == Pane.LYRICS && v < -900 || pane == Pane.COVER && away.value > 0f)) {
+        val up = if (abs(v) > 900) v < 0 else away.value > 0.35f
+        if (up) pane = Pane.QUEUE else scope.launch { away.animateTo(0f, spring(0.9f, 340f)) }
+      } else settleAt(v)
+    })
     if (Ui.player && pane == Pane.COVER) PredictiveBackHandler { events ->
       try { events.collect { open.snapTo(1 - 0.35f * it.progress) }; Ui.player = false } catch (e: CancellationException) { open.animateTo(1f, settle()); throw e }
     }
@@ -171,7 +187,7 @@ fun Player(foot: Dp, rail: Dp, tabs: @Composable () -> Unit) {
         drawRoundRect(androidx.compose.ui.graphics.lerp(card, ground, ramp(o, 0f, 0.6f)), Offset(x, 0f), Size(size.width - x - z, mix(MINI_HEIGHT.toPx(), h, ramp(o, 0f, 0.35f))), CornerRadius(r))
       }
       Mini(p, song, Modifier.padding(start = side + off, end = side + end).graphicsLayer { alpha = 1 - ramp(open.value, 0f, 0.25f) }.then(if (Ui.player) Modifier.clearAndSetSemantics {} else Modifier)) { Ui.player = true }
-      if (whole) this@BoxWithConstraints.Full(p, song, pane, { pane = it }, { open.value }, foot, rail, drag)
+      if (whole) this@BoxWithConstraints.Full(p, song, pane, { pane = it }, { open.value }, { away.value }, foot, rail, drag)
       else Cover(song.coverArt, Modifier.padding(start = side + 8.dp, top = 8.dp).size(MINI_HEIGHT - 16.dp))
     }
     AnimatedVisibility(Ui.full && Ui.player, enter = fadeIn(tween(260)) + scaleIn(tween(320), 0.96f), exit = fadeOut(tween(200)) + scaleOut(tween(240), 0.96f)) { Fullscreen(p, song) }
@@ -217,7 +233,7 @@ private fun ground(tint: Tint, much: Float = 1f): Color {
  * move. What is needed once in a while is in the menu.
  */
 @Composable
-private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane, onPane: (Pane) -> Unit, open: () -> Float, foot: Dp, rail: Dp, drag: Modifier) {
+private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane, onPane: (Pane) -> Unit, open: () -> Float, away: () -> Float, foot: Dp, rail: Dp, drag: Modifier) {
   val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val wide = isWide()
   val w = maxWidth
@@ -234,7 +250,7 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
   val big = if (wide) sleeve else minOf(width - 48.dp, stageHeight - 24.dp)
   val bigX = stageX + (stageWidth - big) / 2
   val bigY = if (wide) (h - big) / 2 else stageTop + (stageHeight - big) / 2
-  val away by animateFloatAsState(if (pane == Pane.COVER) 0f else 1f, spring(0.9f, 340f), label = "pane")
+  val aside by remember { derivedStateOf { away() > 0.01f } }
   val tint = tint(song.coverArt)
   val ground = ground(tint)
   val ink = readable(tint.fill, ground)
@@ -251,14 +267,14 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
   LaunchedEffect(p.key) { drift.snapTo(0f) }
   Box(Modifier.size(big).graphicsLayer {
     val o = open()
-    val s = mix((MINI_HEIGHT - 16.dp).toPx(), size.width * (1 - 0.06f * away), o) / size.width
-    val inset = size.width * 0.03f * away * o
+    val s = mix((MINI_HEIGHT - 16.dp).toPx(), size.width * (1 - 0.06f * away()), o) / size.width
+    val inset = size.width * 0.03f * away() * o
     transformOrigin = TransformOrigin(0f, 0f)
     scaleX = s
     scaleY = s
     translationX = mix((18.dp + rail).toPx(), bigX.toPx() + inset, o) + drift.value
     translationY = mix(8.dp.toPx(), bigY.toPx() + inset, o)
-    alpha = 1 - away * ramp(o, 0.4f, 0.9f)
+    alpha = 1 - away() * ramp(o, 0.4f, 0.9f)
   }.pointerInput(Unit) {
     val far = size.width * 0.28f
     detectHorizontalDragGestures(onDragCancel = { scope.launch { drift.animateTo(0f, settle()) } }, onDragEnd = {
@@ -287,8 +303,9 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
   }
 
   // Lyrics and queue, in the same place
-  if (pane != Pane.COVER || away > 0.01f) Box(Modifier.padding(start = stageX, top = stageTop).size(stageWidth, stageHeight).graphicsLayer { alpha = ramp(away, 0.3f, 1f) * ramp(open(), 0.6f, 1f); translationY = (1 - away) * 24.dp.toPx() }.clipToBounds()) {
-    var last by remember { mutableStateOf(pane) }
+  if (pane != Pane.COVER || aside) Box(Modifier.padding(start = stageX, top = stageTop).size(stageWidth, stageHeight).graphicsLayer { alpha = ramp(away(), 0.3f, 1f) * ramp(open(), 0.6f, 1f); translationY = (1 - away()) * 48.dp.toPx() }.clipToBounds()) {
+    // Without a choice it is the queue that is being pulled up.
+    var last by remember { mutableStateOf(if (pane == Pane.COVER) Pane.QUEUE else pane) }
     if (pane != Pane.COVER) last = pane
     AnimatedContent(last, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) }, label = "panes") { if (it == Pane.LYRICS) LyricsPane(p, song) else QueuePane(p, ground) }
   }
