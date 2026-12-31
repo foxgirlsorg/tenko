@@ -321,6 +321,7 @@ class PlayerService : MediaLibraryService() {
 
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
       streamTitle = null
+      item?.let(Queue::started)
       if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && Queue.key(item) == countedKey) return
       countedKey = Queue.key(item)
       listened = 0

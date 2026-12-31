@@ -53,7 +53,7 @@ object Actions {
 
   fun queueNext(songs: List<Song>) {
     Playback.add(songs, true)
-    Repo.say(if (songs.size == 1) "Next: ${songs[0].title}" else "${count(songs.size, "song")} play next")
+    Repo.say(if (songs.size == 1) "Up next: ${songs[0].title}" else "${count(songs.size, "song")} play next")
   }
   fun queueLast(songs: List<Song>) {
     Playback.add(songs, false)

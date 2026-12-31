@@ -17,12 +17,21 @@ import kotlin.math.log10
 import kotlin.math.min
 import kotlinx.serialization.Serializable
 
+/** How many songs right after [current] were asked to play next and are still waiting. [keys] is the whole queue. */
+fun waiting(keys: List<String?>, current: Int, asked: Set<String>): Int = keys.drop(current + 1).takeWhile { it in asked }.size
+
 /** The play queue. Its order lives in the player; the songs themselves are kept here by id. */
 @UnstableApi
 object Queue {
   val songs = ConcurrentHashMap<String, Song>()
   private val counter = AtomicLong(System.currentTimeMillis())
   @Volatile var shuffled = false
+  /** The keys of the songs that were added to play next and have not had their turn. Only for the main thread. */
+  private val asked = HashSet<String>()
+
+  /** A song that had its turn is one like any other, also when the queue repeats. */
+  fun started(m: MediaItem) { asked.remove(key(m)) }
+  private fun waiting(all: List<MediaItem>, current: Int) = waiting(all.map(::key), current, asked)
 
   fun item(song: Song, order: Double, key: String = counter.incrementAndGet().toString(36)): MediaItem {
     val id = song.id
@@ -58,6 +67,7 @@ object Queue {
     var items = list.mapIndexed { i, s -> item(s, i.toDouble()) }
     var start = index
     shuffled = shuffle
+    asked.clear()
     if (shuffle) {
       if (start < 0) start = items.indices.random()
       items = listOf(items[start]) + items.filterIndexed { i, _ -> i != start }.shuffled()
@@ -76,27 +86,33 @@ object Queue {
     if (p.mediaItemCount < 2) return
     val all = items(p)
     val now = all[cur]
-    val rest = all.filterIndexed { i, _ -> i != cur }
+    // What was asked to play next still does, in either order.
+    val until = cur + waiting(all, cur)
+    val next = all.subList(cur + 1, until + 1)
+    val rest = all.filterIndexed { i, _ -> i !in cur..until }
     val before = if (on) emptyList() else rest.filter { order(it) < order(now) }.sortedBy(::order)
     val after = if (on) rest.shuffled() else rest.filter { order(it) >= order(now) }.sortedBy(::order)
     // The current song stays where it is, so it plays on without a gap.
-    p.replaceMediaItems(cur + 1, all.size, after)
+    p.replaceMediaItems(cur + 1, all.size, next + after)
     p.replaceMediaItems(0, cur, before)
   }
 
-  /** Adds after the current song, or at the end. */
+  /** Adds at the end, or with [next] after the current song and those that were added to play next before. */
   fun add(p: Player, list: List<Song>, next: Boolean) {
     val all = items(p)
     if (next && all.isNotEmpty()) {
-      val at = p.currentMediaItemIndex
+      val at = p.currentMediaItemIndex + waiting(all, p.currentMediaItemIndex)
       val from = order(all[at])
       val to = all.map(::order).filter { it > from }.minOrNull() ?: (from + 1)
-      p.addMediaItems(at + 1, list.mapIndexed { i, s -> item(s, from + (to - from) * (i + 1) / (list.size + 1)) })
+      p.addMediaItems(at + 1, asked(list.mapIndexed { i, s -> item(s, from + (to - from) * (i + 1) / (list.size + 1)) }))
     } else {
       val last = all.maxOfOrNull(::order) ?: -1.0
-      p.addMediaItems(list.mapIndexed { i, s -> item(s, last + 1 + i) })
+      val items = list.mapIndexed { i, s -> item(s, last + 1 + i) }
+      p.addMediaItems(if (next) asked(items) else items)
     }
   }
+  /** Before they are added, since the first may have its turn at once. */
+  private fun asked(items: List<MediaItem>) = items.onEach { m -> key(m)?.let(asked::add) }
 
   fun move(p: Player, from: Int, to: Int) {
     p.moveMediaItem(from, to)
@@ -108,12 +124,12 @@ object Queue {
     p.replaceMediaItem(to, reorder(all[to], o))
   }
 
-  @Serializable private data class Entry(val id: String, val order: Double)
+  @Serializable private data class Entry(val id: String, val order: Double, val next: Boolean = false)
   @Serializable private data class Saved(val server: String, val shuffled: Boolean, val repeat: Int, val entries: List<Entry>, val songs: List<Song>)
 
   fun save(p: Player) {
     val all = items(p)
-    val saved = Saved(Repo.serverId, shuffled, p.repeatMode, all.map { Entry(it.mediaId, order(it)) }, all.mapTo(LinkedHashSet()) { it.mediaId }.mapNotNull { songs[it] })
+    val saved = Saved(Repo.serverId, shuffled, p.repeatMode, all.map { Entry(it.mediaId, order(it), key(it) in asked) }, all.mapTo(LinkedHashSet()) { it.mediaId }.mapNotNull { songs[it] })
     savePosition(p)
     writer.execute { runCatching { Config.write("queue.json", json.encodeToString(Saved.serializer(), saved)) } }
   }
@@ -136,7 +152,7 @@ object Queue {
   fun restore(p: Player) {
     val q = saved() ?: return
     val byId = q.songs.associateBy { it.id }
-    val items = q.entries.mapNotNull { e -> byId[e.id]?.let { item(it, e.order) } }
+    val items = q.entries.mapNotNull { e -> byId[e.id]?.let { item(it, e.order) }?.also { if (e.next) asked(listOf(it)) } }
     if (items.isEmpty()) return
     shuffled = q.shuffled
     p.repeatMode = q.repeat
