@@ -17,6 +17,13 @@ class FeaturesTest {
     assertTrue(extensionNames(answer("{}")).isEmpty())
   }
 
+  @Test fun songsThatSoundAlikeAreReadInOrder() {
+    val found = sonicMatches(answer("""{"status":"ok","sonicMatch":[{"entry":{"id":"a","title":"Near"},"similarity":0.9},{"entry":{"id":"b"},"similarity":-1}]}"""))
+    assertEquals(listOf("a", "b"), found.map { it.id })
+    assertTrue(sonicMatches(answer("""{"status":"ok"}""")).isEmpty())
+    assertTrue(Feature.SONIC in extensionNames(answer("""{"openSubsonicExtensions":[{"name":"sonicSimilarity","versions":[1]}]}""")))
+  }
+
   @Test fun blockedSongsAreLeftOutUnlessAskedFor() {
     val blocked: (String) -> Boolean = { it.startsWith("x") }
     assertEquals(listOf("a", "b") to -1, allowed(listOf("a", "x1", "b"), -1, blocked))

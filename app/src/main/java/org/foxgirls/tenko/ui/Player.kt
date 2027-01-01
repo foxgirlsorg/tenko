@@ -12,11 +12,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -29,6 +32,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -87,6 +91,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.foxgirls.tenko.data.Feature
+import org.foxgirls.tenko.data.LyricLine
 import org.foxgirls.tenko.data.Lyrics
 import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Song
@@ -96,8 +101,10 @@ import org.foxgirls.tenko.engine.Actions
 import org.foxgirls.tenko.engine.Connect
 import org.foxgirls.tenko.engine.Playback
 import org.foxgirls.tenko.engine.PlayerState
+import org.foxgirls.tenko.engine.Shuffle
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
@@ -241,6 +248,7 @@ private fun Mini(p: PlayerState, song: Song, modifier: Modifier, onOpen: () -> U
           Text(p.away?.let { "Playing on $it" } ?: p.streamTitle ?: s.artist.orEmpty(), style = T.small, color = if (p.away != null) c.primary else c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
+      SolidButton(Solid.previous, "Previous", size = 20.dp, box = 46.dp) { Playback.back() }
       PlayButton(p.wanted, p.buffering && p.wanted, 48.dp, false) { Playback.toggle() }
       SolidButton(Solid.next, "Next", size = 20.dp, box = 46.dp) { Playback.skip() }
     }
@@ -366,7 +374,12 @@ private val CONTROLS = 292.dp
 private fun Buttons(p: PlayerState, color: Color, tight: Boolean) {
   val side = if (tight) 40.dp else 46.dp
   val skip = if (tight) 52.dp else 60.dp
-  if (p.away == null) IconButton(I.shuffle, "Shuffle", box = side, color = if (p.shuffled) color else c.soft, on = p.shuffled) { Playback.shuffle() }
+  if (p.away == null) Box {
+    val on = p.shuffle != Shuffle.OFF
+    val smart = p.shuffle == Shuffle.SMART
+    IconButton(I.shuffle, if (smart) "Shuffle: smart" else if (on) "Shuffle: on" else "Shuffle: off", box = side, color = if (on) color else c.soft, on = on) { Playback.shuffle() }
+    if (smart) Ico(I.mix, Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 2.dp), 13.dp, color)
+  }
   SolidButton(Solid.previous, "Previous", size = 28.dp, box = skip) { Playback.back() }
   PlayButton(p.wanted, p.buffering && p.wanted, 72.dp, true, color) { Playback.toggle() }
   SolidButton(Solid.next, "Next", size = 28.dp, box = skip, enabled = p.index < p.count - 1 || p.repeat == 2) { Playback.skip() }
@@ -563,6 +576,36 @@ private fun DrawScope.light(laid: TextLayoutResult, place: Place, color: Color, 
   }
 }
 
+private const val DOTS = 3
+
+/** Dots that hop slowly one after another while nobody sings, by the clock of the song, so they rest when it does. They light up in turn until the singing goes on. */
+@Composable
+private fun Dots(x: LyricLine, large: Boolean, at: State<Long>, modifier: Modifier) {
+  val color = c.foreground
+  Canvas(modifier.height(if (large) 42.dp else 33.dp).clearAndSetSemantics { contentDescription = "Instrumental" }) {
+    val start = x.start ?: 0L
+    val ms = (at.value - start).coerceAtLeast(0)
+    val r = (if (large) 7.dp else 5.5.dp).toPx()
+    repeat(DOTS) { n ->
+      val hop = maxOf(0f, sin(ms / 320f - n * 0.9f)) * 9.dp.toPx()
+      val middle = Offset(r + n * r * 3.6f, size.height * 0.62f - hop)
+      val part = if (x.end == null) 1f else (ms.toFloat() / (x.end - start) * DOTS - n).coerceIn(0f, 1f)
+      drawCircle(color.copy(alpha = mix(0.42f, 1f, part)), r, middle)
+    }
+  }
+}
+
+/** How long dots take to fold away, in ms. The list has to move for longer, to end up in the right place. */
+private const val FOLD = 260
+
+/** Brings a line to [top]. Every frame looks where it is by then, because dots above it may be folding away. */
+private suspend fun LazyListState.glide(line: Int, top: Int) {
+  fun left() = layoutInfo.visibleItemsInfo.find { it.index == line }?.let { (it.offset - top).toFloat() }
+  if (left() == null) animateScrollToItem(line, -top)
+  val from = left() ?: return
+  scroll { animate(0f, 1f, animationSpec = tween(FOLD + 180)) { part, _ -> left()?.let { scrollBy(it - from * (1 - part)) } } }
+}
+
 @Composable
 private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)? = null) = BoxWithConstraints {
   val list = rememberLazyListState()
@@ -573,9 +616,13 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
   LaunchedEffect(touched) { if (touched) free = true else if (free) { kotlinx.coroutines.delay(3500); free = false } }
   val middle = with(LocalDensity.current) { (maxHeight * if (large) 0.34f else 0.18f).roundToPx() }
   var first by remember { mutableStateOf(true) }
-  LaunchedEffect(line, free) {
+  // The line that was pressed, until the player gets there. Otherwise the list would first go back to the line before.
+  var aim by remember(l) { mutableIntStateOf(-1) }
+  LaunchedEffect(aim, line) { if (aim >= 0) { if (line != aim) kotlinx.coroutines.delay(2000); aim = -1 } }
+  val target = if (aim >= 0) aim else line
+  LaunchedEffect(target, free) {
     if (!l.synced || free) return@LaunchedEffect
-    if (first) list.scrollToItem(maxOf(0, line), -middle) else list.animateScrollToItem(maxOf(0, line), -middle)
+    if (first) list.scrollToItem(maxOf(0, target), -middle) else list.glide(maxOf(0, target), middle)
     first = false
   }
   // The last lines dissolve into the ground, so that nothing is cut through the middle.
@@ -589,15 +636,18 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
     itemsIndexed(l.lines) { i, x ->
       val lit by animateFloatAsState(if (!l.synced) 0.6f else if (i == line) 1f else 0f, tween(260), label = "line")
       // The further from the line that is sung, the softer. Sharp again while someone looks through them.
-      val soft by animateFloatAsState(if (!l.synced || free || line < 0) 0f else minOf(kotlin.math.abs(i - line), 4) * 0.8f, tween(320), label = "soft")
+      val soft by animateFloatAsState(if (!l.synced || free || target < 0) 0f else minOf(kotlin.math.abs(i - target), 4) * 0.8f, tween(320), label = "soft")
       val sweep = x.words.isNotEmpty()
       val ink = if (l.synced) c.foreground.copy(alpha = mix(if (i < line) 0.28f else 0.42f, if (sweep) 0.42f else 1f, lit)) else c.foreground.copy(alpha = 0.9f)
       var laid by remember(x) { mutableStateOf<TextLayoutResult?>(null) }
-      Text(
-        x.value.ifBlank { "♪" }, Modifier.fillMaxWidth().then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else if (x.start != null && p.seekable) Modifier.press(scale = 0.98f) { free = false; Playback.seek(x.start) } else Modifier).padding(vertical = if (large) 11.dp else 8.dp)
-          .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null }
-          // Only the line that is sung needs every frame.
-          .then(if (sweep) Modifier.sung(x.words, laid, c.foreground, if (i == line) position(p) else at) { lit } else Modifier),
+      val shape = Modifier.fillMaxWidth().then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else if (x.start != null && !x.pause && p.seekable) Modifier.press(scale = 0.98f) { aim = i; free = false; Playback.seek(x.start) } else Modifier).padding(vertical = if (large) 11.dp else 8.dp)
+        .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null }
+      // Only the line that is sung needs every frame.
+      val clock = if ((sweep || x.pause) && i == line) position(p) else at
+      // Dots are there only while the song is in their pause.
+      if (x.pause) AnimatedVisibility(i == line, enter = fadeIn(tween(FOLD)) + expandVertically(tween(FOLD), Alignment.Top), exit = fadeOut(tween(FOLD / 2)) + shrinkVertically(tween(FOLD), Alignment.Top)) { Dots(x, large, clock, shape) }
+      else Text(
+        x.value.ifBlank { "♪" }, shape.then(if (sweep) Modifier.sung(x.words, laid, c.foreground, clock) { lit } else Modifier),
         style = type, color = ink, onTextLayout = { if (sweep) laid = it },
       )
     }
@@ -646,7 +696,7 @@ private fun QueueList(p: PlayerState, ground: Color) {
         ReorderableItem(order, q.key) { held ->
           val lift by animateFloatAsState(if (held) 1f else 0f, settle(), label = "lift")
           Box(Modifier.graphicsLayer { scaleX = 1 + 0.02f * lift; scaleY = scaleX }.background(androidx.compose.ui.graphics.lerp(ground, c.secondary, lift), RoundedCornerShape(10.dp))) {
-            QueueRow(q.song, q.key == p.key, p.playing, onClick = { Playback.jump(i) }, onMenu = { Ui.menu = Menu(listOf(q.song), if (p.away == null) From.Queue(q.key) else From.Player) }) {
+            QueueRow(q.song, q.added, q.key == p.key, p.playing, onClick = { Playback.jump(i) }, onMenu = { Ui.menu = Menu(listOf(q.song), if (p.away == null) From.Queue(q.key) else From.Player) }) {
               if (p.away == null) Box(Modifier.size(44.dp).draggableHandle(
                 onDragStarted = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                 onDragStopped = { Playback.move(q.key, items.indexOfFirst { it.key == q.key }); dragging = false },
@@ -666,12 +716,15 @@ private fun QueueList(p: PlayerState, ground: Color) {
 }
 
 @Composable
-private fun QueueRow(s: Song, here: Boolean, playing: Boolean, onClick: () -> Unit, onMenu: () -> Unit, handle: @Composable () -> Unit) =
+private fun QueueRow(s: Song, added: Boolean, here: Boolean, playing: Boolean, onClick: () -> Unit, onMenu: () -> Unit, handle: @Composable () -> Unit) =
   Row(Modifier.fillMaxWidth().dimmed(blocked().song(s)).press(scale = 0.985f, onLong = onMenu, onClick = onClick).height(58.dp).padding(start = 24.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
     Cover(s.coverArt, Modifier.size(42.dp))
     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
       Text(s.title, style = T.body.copy(fontWeight = if (here) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(s.artist.orEmpty(), style = T.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        if (added) Ico(I.mix, Modifier.padding(end = 5.dp).semantics { contentDescription = "Added by smart shuffle" }, 12.dp, c.soft)
+        Text(s.artist.orEmpty(), style = T.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
     }
     if (here) Bars(playing) else if (s.duration > 0) Text(time(s.duration), style = T.figures, color = c.soft)
     handle()

@@ -146,7 +146,7 @@ private fun SongMenu(m: Menu) {
     }
     if (song?.isRadio == true) return@Sheet
     Line("Add to a playlist", icon = I.add) { close { Ui.adding = songs } }
-    if (song != null) Line("Start a mix", hint = "Songs like this one", icon = I.mix) { close { Actions.mix(song) } }
+    if (song != null) Line("Start radio", hint = "Songs like this one, without an end", icon = I.mix) { close { Actions.radio(song) } }
     if (states.any { it == null || it == "failed" }) Line("Download", icon = I.download) { close { Actions.download(fresh?.ifEmpty { null } ?: songs) } }
     if (states.any { it != null }) Line("Remove download", icon = I.delete) { close { Actions.removeDownloads(fresh.orEmpty()) } }
     if (song != null) {

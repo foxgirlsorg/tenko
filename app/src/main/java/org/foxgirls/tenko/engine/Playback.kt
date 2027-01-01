@@ -20,7 +20,7 @@ enum class Trouble(val text: String) {
   OFFLINE("No connection. Downloaded songs still play."), FORMAT("This file cannot be played."), SERVER("The server did not deliver this song."), STATION("This station does not answer."),
 }
 data class Signal(val mime: String?, val rate: Int, val channels: Int, val bitrate: Int)
-data class QueueItem(val key: String, val song: Song)
+data class QueueItem(val key: String, val song: Song, /** By smart shuffle */ val added: Boolean = false)
 
 data class PlayerState(
   val index: Int = -1,
@@ -39,7 +39,7 @@ data class PlayerState(
   val speed: Float = 1f,
   val seekable: Boolean = true,
   val repeat: Int = 0,
-  val shuffled: Boolean = false,
+  val shuffle: Shuffle = Shuffle.OFF,
   val sleepAt: Long = 0,
   val sleepAfterTrack: Boolean = false,
   val casting: Boolean = false,
@@ -77,8 +77,8 @@ object Playback {
   /** More is not handed over at once: a queue of a few thousand songs lasts for days. */
   const val LIMIT = 3000
 
-  /** [picked] is the place of the song that was asked for: it starts there, even if its artist is blocked. Null plays the list as a whole. */
-  fun play(all: List<Song>, picked: Int? = null, shuffle: Boolean = false) {
+  /** [radio] never ends: more songs of the kind follow. [picked] is the place of the song that was asked for: it starts there, even if its artist is blocked. Null plays the list as a whole. */
+  fun play(all: List<Song>, picked: Int? = null, shuffle: Boolean = false, radio: Boolean = false) {
     if (all.isEmpty()) return
     val (songs, at) = allowed(all, picked.takeUnless { shuffle } ?: -1, Repo.blocked.value::song)
     val index = maxOf(at, 0)
@@ -86,7 +86,7 @@ object Playback {
     if (Connect.playThere(songs, index, shuffle)) return
     val from = if (songs.size > LIMIT && !shuffle) (index - 200).coerceIn(0, songs.size - LIMIT) else 0
     val list = if (songs.size <= LIMIT) songs else if (shuffle) songs.shuffled().take(LIMIT) else songs.subList(from, from + LIMIT)
-    with { it.start(list, if (shuffle) -1 else index - from, 0, shuffle, true) }
+    with { it.start(list, if (shuffle) -1 else index - from, 0, shuffle, true, radio) }
   }
   fun resume(songs: List<Song>, index: Int, position: Long, play: Boolean = false) = with { it.start(songs, index, position, false, play) }
   fun add(songs: List<Song>, next: Boolean) = if (Connect.away()) Repo.say("The queue of another device cannot be changed from here.") else with { s ->
@@ -108,7 +108,8 @@ object Playback {
   }
   fun clear() = with { it.clear() }
   fun repeat() = with { it.player.repeatMode = when (it.player.repeatMode) { 0 -> 2; 2 -> 1; else -> 0 } }
-  fun shuffle() = with { it.setShuffle(!Queue.shuffled) }
+  /** Off, on, smart, and off again. */
+  fun shuffle() = with { it.shuffle() }
   fun sleep(minutes: Int, endOfTrack: Boolean = false) = with { it.sleep(minutes, endOfTrack) }
   fun setStarred(id: String, on: Boolean) { PlayerService.instance?.setStarred(id, on) }
   fun spectrum(count: Int): FloatArray? = PlayerService.instance?.takeIf { it.player.isPlaying && !it.casting }?.dsp?.spectrum(count)
