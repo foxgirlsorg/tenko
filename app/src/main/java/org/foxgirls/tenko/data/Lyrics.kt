@@ -8,8 +8,11 @@ data class Word(val start: Long, val end: Long, val from: Int, val to: Int) {
   fun part(ms: Long): Float = if (ms >= end) 1f else if (ms <= start) 0f else (ms - start).toFloat() / (end - start)
 }
 
-/** [words] is empty when only the line as a whole has a time. */
-data class LyricLine(val start: Long? = null, val value: String = "", val words: List<Word> = emptyList())
+/**
+ * [words] is empty when only the line as a whole has a time. A [pause] is where nobody sings but the music goes on,
+ * up to [end], which is null when it is not known.
+ */
+data class LyricLine(val start: Long? = null, val value: String = "", val words: List<Word> = emptyList(), val pause: Boolean = false, val end: Long? = null)
 data class Lyrics(val synced: Boolean, val lines: List<LyricLine>) {
   /** The line that is being sung at [ms], or -1 before the first. */
   fun lineAt(ms: Long): Int = lines.indexOfLast { (it.start ?: 0) <= ms }
@@ -26,17 +29,48 @@ data class SentLyrics(val kind: String? = null, val synced: Boolean = false, val
 
 /** A word whose end is not known fills no longer than this, so that it does not creep through a pause. */
 private const val LONGEST = 1500L
+/** Shorter than this, silence between two lines is a breath and not a pause. */
+private const val PAUSE = 5000L
 
 /** The best of what the server has: timed by word, then by line, then plain. Translations are not the lyrics. */
 fun lyricsOf(sent: List<SentLyrics>): Lyrics? {
   val all = sent.filter { it.line.isNotEmpty() && (it.kind == null || it.kind == "main") }
   val best = all.find { s -> s.synced && s.cueLine.any { it.cue.isNotEmpty() } } ?: all.find { it.synced } ?: all.firstOrNull() ?: return null
   val cues = if (best.synced) best.cueLine.groupBy { it.index } else emptyMap()
-  return Lyrics(best.synced, best.line.mapIndexed { i, l ->
+  val lines = best.line.mapIndexed { i, l ->
     val voices = cues[i].orEmpty()
     val text = voices.singleOrNull()?.value?.ifBlank { null } ?: l.value
-    LyricLine(l.start?.minus(best.offset), text, words(text, voices, l.end ?: best.line.getOrNull(i + 1)?.start, best.offset))
-  })
+    LyricLine(l.start?.minus(best.offset), text, words(text, voices, l.end ?: best.line.getOrNull(i + 1)?.start, best.offset), end = l.end?.minus(best.offset))
+  }
+  return Lyrics(best.synced, if (best.synced) pauses(lines) else lines)
+}
+
+/** Puts a pause wherever nobody sings for long. Lines without words only say where the singing stops. */
+private fun pauses(lines: List<LyricLine>): List<LyricLine> = buildList {
+  var quiet = 0L
+  var still = false
+  lines.forEachIndexed { i, l ->
+    val start = l.start
+    if (start == null) { add(l); return@forEachIndexed }
+    if (l.value.all { it.isWhitespace() || it in "♩♪♫♬" }) {
+      if (!still) quiet = start
+      still = true
+      if (i == lines.lastIndex) add(LyricLine(quiet, pause = true))
+      return@forEachIndexed
+    }
+    if (start - quiet >= PAUSE) add(LyricLine(quiet, pause = true, end = start))
+    add(l)
+    still = false
+    quiet = maxOf(quiet, l.sungUntil(lines.getOrNull(i + 1)?.start))
+  }
+}
+
+/** An end that only repeats where the [next] line starts says nothing, and then the length of the text has to do. */
+private fun LyricLine.sungUntil(next: Long?): Long {
+  val known = words.maxOfOrNull { it.end } ?: end
+  if (known != null && (next == null || known < next)) return known
+  val last = words.maxByOrNull { it.start }
+  return (last?.start ?: start ?: 0L) + LONGEST + 90 * (last?.let { it.to - it.from } ?: value.length)
 }
 
 private fun words(text: String, voices: List<CueLine>, until: Long?, offset: Long): List<Word> {

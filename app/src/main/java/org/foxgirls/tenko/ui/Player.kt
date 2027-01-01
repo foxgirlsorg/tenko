@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.foxgirls.tenko.data.Feature
+import org.foxgirls.tenko.data.LyricLine
 import org.foxgirls.tenko.data.Lyrics
 import org.foxgirls.tenko.data.Repo
 import org.foxgirls.tenko.data.Song
@@ -99,6 +100,7 @@ import org.foxgirls.tenko.engine.PlayerState
 import org.foxgirls.tenko.engine.Shuffle
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
@@ -569,6 +571,26 @@ private fun DrawScope.light(laid: TextLayoutResult, place: Place, color: Color, 
   }
 }
 
+private val NOTES = listOf("♪", "♫", "♪")
+
+/** Notes that sway while nobody sings, by the clock of the song, so they rest when it does. They light up one after another until the singing goes on. */
+@Composable
+private fun Notes(x: LyricLine, type: androidx.compose.ui.text.TextStyle, rest: Float, at: State<Long>, modifier: Modifier, much: () -> Float) =
+  Row(modifier.clearAndSetSemantics { contentDescription = "Instrumental" }, Arrangement.spacedBy(14.dp)) {
+    val start = x.start ?: 0L
+    NOTES.forEachIndexed { n, note ->
+      Text(note, Modifier.graphicsLayer {
+        val lit = much()
+        val ms = at.value - start
+        val sway = ms / 260f - n * 1.1f
+        val part = if (x.end == null) 1f else (ms.toFloat() / (x.end - start) * NOTES.size - n).coerceIn(0f, 1f)
+        translationY = -sin(sway) * 5.dp.toPx() * lit
+        rotationZ = sin(sway / 2) * 9f * lit
+        alpha = mix(rest, mix(0.42f, 1f, part), lit)
+      }, style = type, color = c.foreground)
+    }
+  }
+
 @Composable
 private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)? = null) = BoxWithConstraints {
   val list = rememberLazyListState()
@@ -579,9 +601,13 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
   LaunchedEffect(touched) { if (touched) free = true else if (free) { kotlinx.coroutines.delay(3500); free = false } }
   val middle = with(LocalDensity.current) { (maxHeight * if (large) 0.34f else 0.18f).roundToPx() }
   var first by remember { mutableStateOf(true) }
-  LaunchedEffect(line, free) {
+  // The line that was pressed, until the player gets there. Otherwise the list would first go back to the line before.
+  var aim by remember(l) { mutableIntStateOf(-1) }
+  LaunchedEffect(aim, line) { if (aim >= 0) { if (line != aim) kotlinx.coroutines.delay(2000); aim = -1 } }
+  val target = if (aim >= 0) aim else line
+  LaunchedEffect(target, free) {
     if (!l.synced || free) return@LaunchedEffect
-    if (first) list.scrollToItem(maxOf(0, line), -middle) else list.animateScrollToItem(maxOf(0, line), -middle)
+    if (first) list.scrollToItem(maxOf(0, target), -middle) else list.animateScrollToItem(maxOf(0, target), -middle)
     first = false
   }
   // The last lines dissolve into the ground, so that nothing is cut through the middle.
@@ -595,15 +621,18 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
     itemsIndexed(l.lines) { i, x ->
       val lit by animateFloatAsState(if (!l.synced) 0.6f else if (i == line) 1f else 0f, tween(260), label = "line")
       // The further from the line that is sung, the softer. Sharp again while someone looks through them.
-      val soft by animateFloatAsState(if (!l.synced || free || line < 0) 0f else minOf(kotlin.math.abs(i - line), 4) * 0.8f, tween(320), label = "soft")
+      val soft by animateFloatAsState(if (!l.synced || free || target < 0) 0f else minOf(kotlin.math.abs(i - target), 4) * 0.8f, tween(320), label = "soft")
       val sweep = x.words.isNotEmpty()
-      val ink = if (l.synced) c.foreground.copy(alpha = mix(if (i < line) 0.28f else 0.42f, if (sweep) 0.42f else 1f, lit)) else c.foreground.copy(alpha = 0.9f)
+      val rest = if (i < line) 0.28f else 0.42f
+      val ink = if (l.synced) c.foreground.copy(alpha = mix(rest, if (sweep) 0.42f else 1f, lit)) else c.foreground.copy(alpha = 0.9f)
       var laid by remember(x) { mutableStateOf<TextLayoutResult?>(null) }
-      Text(
-        x.value.ifBlank { "♪" }, Modifier.fillMaxWidth().then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else if (x.start != null && p.seekable) Modifier.press(scale = 0.98f) { free = false; Playback.seek(x.start) } else Modifier).padding(vertical = if (large) 11.dp else 8.dp)
-          .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null }
-          // Only the line that is sung needs every frame.
-          .then(if (sweep) Modifier.sung(x.words, laid, c.foreground, if (i == line) position(p) else at) { lit } else Modifier),
+      val shape = Modifier.fillMaxWidth().then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else if (x.start != null && !x.pause && p.seekable) Modifier.press(scale = 0.98f) { aim = i; free = false; Playback.seek(x.start) } else Modifier).padding(vertical = if (large) 11.dp else 8.dp)
+        .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null }
+      // Only the line that is sung needs every frame.
+      val clock = if ((sweep || x.pause) && i == line) position(p) else at
+      if (x.pause) Notes(x, type, rest, clock, shape) { lit }
+      else Text(
+        x.value.ifBlank { "♪" }, shape.then(if (sweep) Modifier.sung(x.words, laid, c.foreground, clock) { lit } else Modifier),
         style = type, color = ink, onTextLayout = { if (sweep) laid = it },
       )
     }

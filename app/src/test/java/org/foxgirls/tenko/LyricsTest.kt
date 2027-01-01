@@ -1,5 +1,6 @@
 package org.foxgirls.tenko
 
+import org.foxgirls.tenko.data.LyricLine
 import org.foxgirls.tenko.data.SentLyrics
 import org.foxgirls.tenko.data.Word
 import org.foxgirls.tenko.data.json
@@ -25,7 +26,23 @@ class LyricsTest {
       {"start":0,"value":"Oh","byteStart":0,"byteEnd":1},{"start":900,"value":"love","byteStart":6,"byteEnd":9}]}]}""")!!
     // "my" has no time of its own and goes with "Oh".
     assertEquals(listOf(Word(0, 900, 0, 5), Word(900, 2400, 6, 10)), l.lines[0].words)
-    assertTrue(l.lines[1].words.isEmpty())
+    assertEquals(LyricLine(2400, pause = true, end = 60000), l.lines[1])
+    assertTrue(l.lines[2].words.isEmpty())
+  }
+
+  @Test fun longSilenceBecomesAPauseAndAShortOneDoesNot() {
+    val l = read("""{"synced":true,"line":[{"start":9000,"value":"One"},{"start":12000,"value":""},{"start":13000,"value":"Two"},
+      {"start":16000,"value":"♪"},{"start":30000,"end":31000,"value":"Three"},{"start":40000,"end":50000,"value":"Four"},{"start":50000,"value":"Five"},{"start":52000,"value":""}]}""")!!
+    // "Four" lasts until "Five" by its end, which is only where "Five" starts: four letters are not sung for that long.
+    assertEquals(
+      listOf(0L to 9000L, 16000L to 30000L, 31000L to 40000L, 41860L to 50000L, 52000L to null),
+      l.lines.filter { it.pause }.map { it.start to it.end },
+    )
+    assertEquals(listOf("One", "Two", "Three", "Four", "Five"), l.lines.filter { !it.pause }.map { it.value })
+  }
+
+  @Test fun plainLyricsHaveNoPauses() {
+    assertEquals(listOf("One", "", "Two"), read("""{"line":[{"value":"One"},{"value":""},{"value":"Two"}]}""")!!.lines.map { it.value })
   }
 
   @Test fun twoVoicesShareALine() {
