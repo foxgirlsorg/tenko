@@ -248,6 +248,7 @@ private fun Mini(p: PlayerState, song: Song, modifier: Modifier, onOpen: () -> U
           Text(p.away?.let { "Playing on $it" } ?: p.streamTitle ?: s.artist.orEmpty(), style = T.small, color = if (p.away != null) c.primary else c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
+      SolidButton(Solid.previous, "Previous", size = 20.dp, box = 46.dp) { Playback.back() }
       PlayButton(p.wanted, p.buffering && p.wanted, 48.dp, false) { Playback.toggle() }
       SolidButton(Solid.next, "Next", size = 20.dp, box = 46.dp) { Playback.skip() }
     }
