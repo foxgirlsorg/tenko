@@ -12,11 +12,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -29,6 +32,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -591,6 +595,17 @@ private fun Notes(x: LyricLine, type: androidx.compose.ui.text.TextStyle, rest: 
     }
   }
 
+/** How long notes take to fold away, in ms. The list has to move for longer, to end up in the right place. */
+private const val FOLD = 260
+
+/** Brings a line to [top]. Every frame looks where it is by then, because notes above it may be folding away. */
+private suspend fun LazyListState.glide(line: Int, top: Int) {
+  fun left() = layoutInfo.visibleItemsInfo.find { it.index == line }?.let { (it.offset - top).toFloat() }
+  if (left() == null) animateScrollToItem(line, -top)
+  val from = left() ?: return
+  scroll { animate(0f, 1f, animationSpec = tween(FOLD + 180)) { part, _ -> left()?.let { scrollBy(it - from * (1 - part)) } } }
+}
+
 @Composable
 private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)? = null) = BoxWithConstraints {
   val list = rememberLazyListState()
@@ -607,7 +622,7 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
   val target = if (aim >= 0) aim else line
   LaunchedEffect(target, free) {
     if (!l.synced || free) return@LaunchedEffect
-    if (first) list.scrollToItem(maxOf(0, target), -middle) else list.animateScrollToItem(maxOf(0, target), -middle)
+    if (first) list.scrollToItem(maxOf(0, target), -middle) else list.glide(maxOf(0, target), middle)
     first = false
   }
   // The last lines dissolve into the ground, so that nothing is cut through the middle.
@@ -630,7 +645,8 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
         .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null }
       // Only the line that is sung needs every frame.
       val clock = if ((sweep || x.pause) && i == line) position(p) else at
-      if (x.pause) Notes(x, type, rest, clock, shape) { lit }
+      // Notes are there from the line before them until the singing goes on.
+      if (x.pause) AnimatedVisibility(target == i || target == i - 1, enter = fadeIn(tween(FOLD)) + expandVertically(tween(FOLD), Alignment.Top), exit = fadeOut(tween(FOLD / 2)) + shrinkVertically(tween(FOLD), Alignment.Top)) { Notes(x, type, rest, clock, shape) { lit } }
       else Text(
         x.value.ifBlank { "♪" }, shape.then(if (sweep) Modifier.sung(x.words, laid, c.foreground, clock) { lit } else Modifier),
         style = type, color = ink, onTextLayout = { if (sweep) laid = it },
