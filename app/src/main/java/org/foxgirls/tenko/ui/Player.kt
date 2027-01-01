@@ -575,30 +575,30 @@ private fun DrawScope.light(laid: TextLayoutResult, place: Place, color: Color, 
   }
 }
 
-private val NOTES = listOf("♪", "♫", "♪")
+private const val DOTS = 3
 
-/** Notes that sway while nobody sings, by the clock of the song, so they rest when it does. They light up one after another until the singing goes on. */
+/** Dots that hop slowly one after another while nobody sings, by the clock of the song, so they rest when it does. They fill until the singing goes on. */
 @Composable
-private fun Notes(x: LyricLine, type: androidx.compose.ui.text.TextStyle, rest: Float, at: State<Long>, modifier: Modifier, much: () -> Float) =
-  Row(modifier.clearAndSetSemantics { contentDescription = "Instrumental" }, Arrangement.spacedBy(14.dp)) {
+private fun Dots(x: LyricLine, large: Boolean, at: State<Long>, modifier: Modifier) {
+  val color = c.foreground
+  Canvas(modifier.height(if (large) 42.dp else 33.dp).clearAndSetSemantics { contentDescription = "Instrumental" }) {
     val start = x.start ?: 0L
-    NOTES.forEachIndexed { n, note ->
-      Text(note, Modifier.graphicsLayer {
-        val lit = much()
-        val ms = at.value - start
-        val sway = ms / 260f - n * 1.1f
-        val part = if (x.end == null) 1f else (ms.toFloat() / (x.end - start) * NOTES.size - n).coerceIn(0f, 1f)
-        translationY = -sin(sway) * 5.dp.toPx() * lit
-        rotationZ = sin(sway / 2) * 9f * lit
-        alpha = mix(rest, mix(0.42f, 1f, part), lit)
-      }, style = type, color = c.foreground)
+    val ms = (at.value - start).coerceAtLeast(0)
+    val r = (if (large) 7.dp else 5.5.dp).toPx()
+    repeat(DOTS) { n ->
+      val hop = maxOf(0f, sin(ms / 320f - n * 0.9f)) * 9.dp.toPx()
+      val middle = Offset(r + n * r * 3.6f, size.height * 0.62f - hop)
+      val part = if (x.end == null) 1f else (ms.toFloat() / (x.end - start) * DOTS - n).coerceIn(0f, 1f)
+      drawCircle(color.copy(alpha = 0.3f), r, middle)
+      if (part > 0f) clipRect(right = middle.x - r + 2 * r * part) { drawCircle(color, r, middle) }
     }
   }
+}
 
-/** How long notes take to fold away, in ms. The list has to move for longer, to end up in the right place. */
+/** How long dots take to fold away, in ms. The list has to move for longer, to end up in the right place. */
 private const val FOLD = 260
 
-/** Brings a line to [top]. Every frame looks where it is by then, because notes above it may be folding away. */
+/** Brings a line to [top]. Every frame looks where it is by then, because dots above it may be folding away. */
 private suspend fun LazyListState.glide(line: Int, top: Int) {
   fun left() = layoutInfo.visibleItemsInfo.find { it.index == line }?.let { (it.offset - top).toFloat() }
   if (left() == null) animateScrollToItem(line, -top)
@@ -638,15 +638,14 @@ private fun Lines(p: PlayerState, l: Lyrics, large: Boolean, onTap: (() -> Unit)
       // The further from the line that is sung, the softer. Sharp again while someone looks through them.
       val soft by animateFloatAsState(if (!l.synced || free || target < 0) 0f else minOf(kotlin.math.abs(i - target), 4) * 0.8f, tween(320), label = "soft")
       val sweep = x.words.isNotEmpty()
-      val rest = if (i < line) 0.28f else 0.42f
-      val ink = if (l.synced) c.foreground.copy(alpha = mix(rest, if (sweep) 0.42f else 1f, lit)) else c.foreground.copy(alpha = 0.9f)
+      val ink = if (l.synced) c.foreground.copy(alpha = mix(if (i < line) 0.28f else 0.42f, if (sweep) 0.42f else 1f, lit)) else c.foreground.copy(alpha = 0.9f)
       var laid by remember(x) { mutableStateOf<TextLayoutResult?>(null) }
       val shape = Modifier.fillMaxWidth().then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures { onTap() } } else if (x.start != null && !x.pause && p.seekable) Modifier.press(scale = 0.98f) { aim = i; free = false; Playback.seek(x.start) } else Modifier).padding(vertical = if (large) 11.dp else 8.dp)
         .graphicsLayer { val k = if (l.synced) 0.94f + 0.06f * lit else 1f; scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0.5f); val r = soft.dp.toPx(); renderEffect = if (r > 0.2f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) else null }
       // Only the line that is sung needs every frame.
       val clock = if ((sweep || x.pause) && i == line) position(p) else at
-      // Notes are there from the line before them until the singing goes on.
-      if (x.pause) AnimatedVisibility(target == i || target == i - 1, enter = fadeIn(tween(FOLD)) + expandVertically(tween(FOLD), Alignment.Top), exit = fadeOut(tween(FOLD / 2)) + shrinkVertically(tween(FOLD), Alignment.Top)) { Notes(x, type, rest, clock, shape) { lit } }
+      // Dots are there only while the song is in their pause.
+      if (x.pause) AnimatedVisibility(i == line, enter = fadeIn(tween(FOLD)) + expandVertically(tween(FOLD), Alignment.Top), exit = fadeOut(tween(FOLD / 2)) + shrinkVertically(tween(FOLD), Alignment.Top)) { Dots(x, large, clock, shape) }
       else Text(
         x.value.ifBlank { "♪" }, shape.then(if (sweep) Modifier.sung(x.words, laid, c.foreground, clock) { lit } else Modifier),
         style = type, color = ink, onTextLayout = { if (sweep) laid = it },
