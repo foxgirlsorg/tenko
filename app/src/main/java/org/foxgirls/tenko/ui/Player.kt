@@ -578,7 +578,7 @@ private fun DrawScope.light(laid: TextLayoutResult, place: Place, color: Color, 
 
 private const val DOTS = 3
 
-/** Dots that hop slowly one after another while nobody sings, by the clock of the song, so they rest when it does. They fill until the singing goes on. */
+/** Dots that hop slowly one after another while nobody sings, by the clock of the song, so they rest when it does. They light up in turn until the singing goes on. */
 @Composable
 private fun Dots(x: LyricLine, large: Boolean, at: State<Long>, modifier: Modifier) {
   val color = c.foreground
@@ -590,8 +590,7 @@ private fun Dots(x: LyricLine, large: Boolean, at: State<Long>, modifier: Modifi
       val hop = maxOf(0f, sin(ms / 320f - n * 0.9f)) * 9.dp.toPx()
       val middle = Offset(r + n * r * 3.6f, size.height * 0.62f - hop)
       val part = if (x.end == null) 1f else (ms.toFloat() / (x.end - start) * DOTS - n).coerceIn(0f, 1f)
-      drawCircle(color.copy(alpha = 0.3f), r, middle)
-      if (part > 0f) clipRect(right = middle.x - r + 2 * r * part) { drawCircle(color, r, middle) }
+      drawCircle(color.copy(alpha = mix(0.42f, 1f, part)), r, middle)
     }
   }
 }
