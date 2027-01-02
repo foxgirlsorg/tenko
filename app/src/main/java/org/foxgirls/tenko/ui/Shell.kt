@@ -60,6 +60,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class SmartRoute(val id: String)
 @Serializable data class RulesRoute(val id: String? = null)
 @Serializable data class GenreRoute(val name: String)
+@Serializable data class CollectionRoute(val row: String, val mix: String = "")
 @Serializable data object RadioRoute
 @Serializable data object EqRoute
 @Serializable data class SettingsRoute(val page: String = "")
@@ -193,6 +194,7 @@ private fun Shell() {
           screen<SmartRoute> { SmartScreen(it.toRoute<SmartRoute>().id) }
           screen<RulesRoute> { RulesScreen(it.toRoute<RulesRoute>().id) }
           screen<GenreRoute> { GenreScreen(it.toRoute<GenreRoute>().name) }
+          screen<CollectionRoute> { e -> e.toRoute<CollectionRoute>().let { CollectionScreen(org.foxgirls.tenko.data.HomeRow.valueOf(it.row), it.mix) } }
           screen<RadioRoute> { RadioScreen() }
           screen<EqRoute> { EqScreen() }
           screen<SettingsRoute> { SettingsScreen(it.toRoute<SettingsRoute>().page) }

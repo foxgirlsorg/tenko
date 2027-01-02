@@ -11,6 +11,9 @@ import org.foxgirls.tenko.BuildConfig
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,9 +23,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /** A published version of the app that is newer than this one. [notes] says what is new, one line for each change. */
-data class Release(val version: String, val apk: String, val notes: List<String> = emptyList())
+data class Release(val version: String, val apk: String, val notes: List<String> = emptyList(), val size: Long = 0, val date: String = "", val page: String = "")
 
 /** The changes in the text of a release. What is indented under them only explains them further. */
 fun notesIn(text: String): List<String> = text.lines().filter { it.startsWith("- ") || it.startsWith("* ") }.map { it.drop(2).trim() }.filter { it.isNotEmpty() }
@@ -46,31 +50,35 @@ fun releaseIn(answer: JsonObject, current: String, abi: String): Release? {
   val files = (answer["assets"] as? JsonArray).orEmpty().map { it.jsonObject }.mapNotNull { a ->
     val name = a["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
     val url = a["browser_download_url"]?.jsonPrimitive?.content ?: return@mapNotNull null
-    if (name.endsWith(".apk") && "unsigned" !in name && "-dev" !in name && url.startsWith("https://")) name to url else null
+    if (name.endsWith(".apk") && "unsigned" !in name && "-dev" !in name && url.startsWith("https://")) Triple(name, url, a["size"]?.jsonPrimitive?.longOrNull ?: 0L) else null
   }
   val other = listOf("arm64-v8a", "arm64", "armeabi", "x86").filter { it !in abi }
   val file = files.find { abi in it.first || abi.substringBefore('-') in it.first } ?: files.find { f -> other.none { it in f.first } } ?: return null
-  return Release(tag.removePrefix("v"), file.second, notesIn(answer["body"]?.jsonPrimitive?.contentOrNull.orEmpty()))
+  fun text(key: String) = answer[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+  return Release(tag.removePrefix("v"), file.second, notesIn(text("body")), file.third, text("published_at").take(10), text("html_url"))
 }
 
 enum class UpdateStep { IDLE, CHECKING, CURRENT, NONE, FOUND, LOADING, FAILED }
-data class UpdateState(val step: UpdateStep = UpdateStep.IDLE, val release: Release? = null)
+/** [done] is the part of the download that has arrived, and [failed] says that the last one broke off. */
+data class UpdateState(val step: UpdateStep = UpdateStep.IDLE, val release: Release? = null, val done: Float = 0f, val failed: Boolean = false)
 
 /** Newer versions of Tenko from its GitHub releases. Android only installs one that is signed like this one. */
 object Update {
-  private const val TOLD = "updateTold"
   private const val LATEST = "https://api.github.com/repos/foxgirlsorg/tenko/releases/latest"
   private val mutable = MutableStateFlow(UpdateState())
   val state: StateFlow<UpdateState> = mutable.asStateFlow()
   private val mutableOffer = MutableStateFlow<Release?>(null)
-  /** What the popup is about. Every version gets one, and after that only a short note. */
+  /** What the popup is about. It comes back with every start until the update is installed. */
   val offer: StateFlow<Release?> = mutableOffer.asStateFlow()
 
-  /** The popup was closed, whatever was chosen. */
-  fun told() {
-    mutableOffer.value?.let { Repo.prefs.setStrings(TOLD, setOf(it.version)) }
-    mutableOffer.value = null
-  }
+  /** Opens the popup about the version that was found. */
+  fun show() { mutableOffer.value = state.value.release }
+
+  /** The popup was closed. The next start brings it back. */
+  fun close() { mutableOffer.value = null }
+
+  private var download: Job? = null
+  fun cancel() { download?.cancel() }
 
   private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
     connectTimeout = 10000
@@ -78,12 +86,9 @@ object Update {
     setRequestProperty("User-Agent", "Tenko")
   }
 
-  /** Once a day, and quietly unless there is something. */
-  fun daily() {
-    val now = System.currentTimeMillis()
-    if (!Repo.settings.updates || now - Repo.prefs.number("updateAsked") < 86_400_000) return
-    Repo.prefs.setNumber("updateAsked", now)
-    check(quiet = true)
+  /** With every start of the app, and quietly unless there is something. */
+  fun atStart() {
+    if (Repo.settings.updates) check(quiet = true)
   }
 
   fun check(quiet: Boolean = false) {
@@ -95,13 +100,9 @@ object Update {
         // No release yet, or a repository that is not public, answers with 404.
         val release = if (c.responseCode == 404) null
           else releaseIn(json.parseToJsonElement(c.inputStream.bufferedReader().use { it.readText() }).jsonObject, BuildConfig.VERSION_NAME, Build.SUPPORTED_ABIS[0])
-        if (release != null && quiet) {
-          if (release.version in Repo.prefs.strings(TOLD)) Repo.say("Tenko ${release.version} is out. Get it in the settings.") else mutableOffer.value = release
-        }
+        if (release != null) mutableOffer.value = release
         if (release != null) UpdateState(UpdateStep.FOUND, release) else UpdateState(if (c.responseCode == 404) UpdateStep.NONE else UpdateStep.CURRENT)
       } catch (e: Exception) {
-        // Without an answer, the next start asks again.
-        if (quiet) Repo.prefs.setNumber("updateAsked", null)
         UpdateState(if (quiet) UpdateStep.IDLE else UpdateStep.FAILED)
       }
     }
@@ -112,11 +113,26 @@ object Update {
     val release = state.value.release ?: return
     if (state.value.step == UpdateStep.LOADING) return
     mutable.value = UpdateState(UpdateStep.LOADING, release)
-    Repo.scope.launch {
+    download = Repo.scope.launch {
+      val context = Repo.context
+      val file = File(context.cacheDir, "update.apk")
       try {
-        val context = Repo.context
-        val file = File(context.cacheDir, "update.apk")
-        open(release.apk).inputStream.use { from -> file.outputStream().use { from.copyTo(it) } }
+        val c = open(release.apk)
+        val total = c.contentLengthLong.takeIf { it > 0 } ?: release.size
+        c.inputStream.use { from ->
+          file.outputStream().use { to ->
+            val buffer = ByteArray(64 * 1024)
+            var done = 0L
+            while (true) {
+              ensureActive()
+              val n = from.read(buffer)
+              if (n < 0) break
+              to.write(buffer, 0, n)
+              done += n
+              if (total > 0) mutable.value = UpdateState(UpdateStep.LOADING, release, (done.toFloat() / total).coerceAtMost(1f))
+            }
+          }
+        }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
@@ -126,11 +142,15 @@ object Update {
           val done = PendingIntent.getBroadcast(context, id, Intent(context, UpdateReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
           session.commit(done.intentSender)
         }
-        file.delete()
         mutable.value = UpdateState(UpdateStep.FOUND, release)
+        mutableOffer.value = null
+      } catch (e: CancellationException) {
+        mutable.value = UpdateState(UpdateStep.FOUND, release)
+        throw e
       } catch (e: Exception) {
-        mutable.value = UpdateState(UpdateStep.FOUND, release)
-        Repo.say("The update could not be downloaded.")
+        mutable.value = UpdateState(UpdateStep.FOUND, release, failed = true)
+      } finally {
+        file.delete()
       }
     }
   }

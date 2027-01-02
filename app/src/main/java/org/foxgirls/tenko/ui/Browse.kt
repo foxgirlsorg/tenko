@@ -54,10 +54,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 
 @Composable
-fun AlbumTile(a: Album, tag: String, modifier: Modifier = Modifier, detail: String? = null) {
+fun AlbumTile(a: Album, tag: String, modifier: Modifier = Modifier, detail: String? = null, play: Boolean = false) {
   val nav = LocalNav.current
   Column(modifier.dimmed(blocked().artist(a.artistId)).press(onLong = { menuFor { albumSongs(a.id) } }) { nav.open(AlbumRoute(a.id, tag)) }) {
-    Cover(a.coverArt, Modifier.fillMaxWidth().aspectRatio(1f).flying("$tag:${a.id}"))
+    Box {
+      Cover(a.coverArt, Modifier.fillMaxWidth().aspectRatio(1f).flying("$tag:${a.id}"))
+      if (play) Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { PlayButton(false, false, 40.dp, true) { Actions.playAlbum(a.id) } }
+    }
     Text(a.name, Modifier.padding(top = 8.dp), style = T.body.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(detail ?: a.artist.orEmpty(), style = T.small, color = c.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
@@ -70,9 +73,9 @@ fun menuFor(read: Library.() -> List<Song>) {
   }
 }
 
-private data class Mix(val name: String, val cover: String?, val query: SongQuery)
+data class Mix(val name: String, val cover: String?, val query: SongQuery)
 
-private fun Library.mixes(): List<Mix> {
+fun Library.mixes(): List<Mix> {
   val any = "RANDOM()"
   val out = ArrayList<Mix>()
   fun add(name: String, where: String, vararg args: Any) {
@@ -87,7 +90,7 @@ private fun Library.mixes(): List<Mix> {
 }
 
 /** Three of the last albums, then some that have rested, the same ones all day. */
-private fun Library.shelf(): List<Album> {
+fun Library.shelf(): List<Album> {
   val last = albums("a.played > 0", sort = AlbumSort.PLAYED, limit = 3)
   val rest = albums().filter { a -> last.none { it.id == a.id } }.shuffled(Random(System.currentTimeMillis() / 86_400_000))
   return last + rest.take(8 - last.size)
@@ -124,14 +127,14 @@ fun Home() {
         if (counts?.albums == 0) item { FirstSync() }
         else rows.forEachIndexed { i, row ->
           when (row) {
-            HomeRow.SHELF -> shelf?.takeIf { it.isNotEmpty() }?.let { item("shelf") { Rise(i) { Shelf(it) } } }
+            HomeRow.SHELF -> shelf?.takeIf { it.isNotEmpty() }?.let { item("shelf") { Rise(i) { Column { Heading(row.label, open = { nav.open(CollectionRoute(row.name)) }); Shelf(it) } } } }
             HomeRow.MIXES -> mixes?.takeIf { it.isNotEmpty() }?.let { item("mixes") { Rise(i) { Column { Heading(row.label); Mixes(it) } } } }
-            HomeRow.RECENT -> tiles(i, row, recent)
-            HomeRow.ADDED -> tiles(i, row, added)
-            HomeRow.MOST -> tiles(i, row, most)
-            HomeRow.FORGOTTEN -> tiles(i, row, old)
+            HomeRow.RECENT -> tiles(i, row, recent, nav)
+            HomeRow.ADDED -> tiles(i, row, added, nav)
+            HomeRow.MOST -> tiles(i, row, most, nav)
+            HomeRow.FORGOTTEN -> tiles(i, row, old, nav)
             HomeRow.SONGS -> songs?.takeIf { it.isNotEmpty() }?.let { l ->
-              item("songs") { Rise(i) { Column { Heading(row.label, action = "All songs") { nav.open(LibraryRoute("SONGS")) }; l.forEachIndexed { n, x -> SongRow(x) { Playback.play(l, picked = n) } } } } }
+              item("songs") { Rise(i) { Column { Heading(row.label, open = { nav.open(CollectionRoute(row.name)) }); l.forEachIndexed { n, x -> SongRow(x) { Playback.play(l, picked = n) } } } } }
             }
           }
         }
@@ -141,13 +144,13 @@ fun Home() {
   }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.tiles(i: Int, row: HomeRow, albums: List<Album>?) {
+private fun androidx.compose.foundation.lazy.LazyListScope.tiles(i: Int, row: HomeRow, albums: List<Album>?, nav: androidx.navigation.NavHostController) {
   if (albums.isNullOrEmpty()) return
   item(row.name) {
     Rise(i) {
       Column {
-        Heading(row.label)
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums, key = { it.id }) { AlbumTile(it, row.name, Modifier.width(140.dp)) } }
+        Heading(row.label, open = { nav.open(CollectionRoute(row.name)) })
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums, key = { it.id }) { AlbumTile(it, row.name, Modifier.width(140.dp), play = true) } }
       }
     }
   }
@@ -198,17 +201,23 @@ private fun Shelf(albums: List<Album>) {
 }
 
 @Composable
-private fun Mixes(list: List<Mix>) = LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Mixes(list: List<Mix>) {
+  val nav = LocalNav.current
+  LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
   items(list, key = { it.name }) { m ->
-    Box(Modifier.size(118.dp).press(label = "Play the mix ${m.name}") {
-      Repo.scope.launch { val songs = runCatching { Repo.library.songs(m.query) }.getOrDefault(emptyList()); withContext(Dispatchers.Main) { Playback.play(songs) } }
-    }) {
+    Box(Modifier.size(118.dp).press(label = "Open the mix ${m.name}") { nav.open(CollectionRoute(HomeRow.MIXES.name, m.name)) }) {
       val fill = tint(m.cover).fill
       Cover(m.cover, Modifier.fillMaxSize())
       Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(fill, androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp)).padding(horizontal = 9.dp, vertical = 6.dp)) {
         Text(m.name, style = T.small.copy(fontWeight = FontWeight.SemiBold), color = inkOn(fill), maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
+      Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+        PlayButton(false, false, 36.dp, true) {
+          Repo.scope.launch { val songs = runCatching { Repo.library.songs(m.query) }.getOrDefault(emptyList()); withContext(Dispatchers.Main) { Playback.play(songs) } }
+        }
+      }
     }
+  }
   }
 }
 

@@ -284,9 +284,10 @@ fun Toggle(title: String, on: Boolean, hint: String? = null, enabled: Boolean = 
   Line(title, Modifier.semantics { role = Role.Switch; stateDescription = if (on) "On" else "Off" }, hint, enabled = enabled, right = { Switch(on) }) { onChange(!on) }
 
 @Composable
-fun Heading(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) = Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 26.dp, bottom = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+fun Heading(text: String, modifier: Modifier = Modifier, action: String? = null, open: (() -> Unit)? = null, onAction: () -> Unit = {}) = Row(modifier.then(if (open != null) Modifier.press(scale = 0.99f, label = "Open $text", onClick = open) else Modifier).fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 26.dp, bottom = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
   Text(text, Modifier.weight(1f).semantics { heading() }, style = T.section)
   if (action != null) Text(action, Modifier.press(onClick = onAction).padding(horizontal = 10.dp, vertical = 4.dp), style = T.small, color = c.soft)
+  if (open != null) Ico(I.right, Modifier.padding(end = 10.dp), 20.dp, c.soft)
 }
 
 /** Says what is missing and what to do about it. */

@@ -80,8 +80,8 @@ private fun Overview() {
     UpdateStep.LOADING -> "Downloading"
     UpdateStep.FAILED -> "GitHub cannot be reached"
     else -> null
-  }, icon = I.sync, right = { if (update.step == UpdateStep.CHECKING || update.step == UpdateStep.LOADING) Spinner(size = 18.dp) }) { if (found != null) Update.install() else Update.check() }
-  Toggle("Look for updates by itself", s.updates, "Once a day, on GitHub") { v -> change { it.copy(updates = v) } }
+  }, icon = I.sync, right = { if (update.step == UpdateStep.CHECKING || update.step == UpdateStep.LOADING) Spinner(size = 18.dp) }) { if (found != null) Update.show() else Update.check() }
+  Toggle("Look for updates by itself", s.updates, "Every time the app starts, on GitHub") { v -> change { it.copy(updates = v) } }
   Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
     Text("Tenko 天狐 ${BuildConfig.VERSION_NAME}", style = T.small.copy(localeList = JAPANESE), color = c.soft)
     Text("The heavenly fox, which a fox becomes after a thousand years.", style = T.small, color = c.soft)
