@@ -21,6 +21,7 @@ import androidx.media3.cast.RemoteCastPlayer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
@@ -100,7 +101,7 @@ class PlayerService : MediaLibraryService() {
     exo = build()
     player = withCast(exo)
     player.addListener(listener)
-    session = MediaLibrarySession.Builder(this, player, Browse(this)).setSessionActivity(openApp(this)).build()
+    session = MediaLibrarySession.Builder(this, Lengths(player), Browse(this)).setSessionActivity(openApp(this)).build()
     setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.tenko_mark) })
     getSystemService(AudioManager::class.java).registerAudioDeviceCallback(devices, handler)
     getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, handler)
@@ -205,7 +206,7 @@ class PlayerService : MediaLibraryService() {
     player.addListener(listener)
     player.repeatMode = repeat
     if (items.isNotEmpty()) player.setMediaItems(items, index, position)
-    session.player = player
+    session.player = Lengths(player)
     old.release()
     oldExo.release()
     if (play) { player.prepare(); player.play() }
@@ -603,4 +604,12 @@ class PlayerService : MediaLibraryService() {
       return PendingIntent.getActivity(c, 0, i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
   }
+}
+
+/** A transcoded stream does not say how long it is, and without that a car shows no progress bar. The library knows. */
+@OptIn(UnstableApi::class)
+private class Lengths(player: Player) : ForwardingPlayer(player) {
+  private fun known(said: Long) = if (said != C.TIME_UNSET || isCurrentMediaItemLive) said else currentMediaItem?.mediaMetadata?.durationMs ?: C.TIME_UNSET
+  override fun getDuration() = known(super.getDuration())
+  override fun getContentDuration() = known(super.getContentDuration())
 }

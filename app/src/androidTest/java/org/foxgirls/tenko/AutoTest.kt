@@ -50,6 +50,9 @@ class AutoTest {
       for (i in 0 until 40) { Thread.sleep(250); if (main { b.isPlaying && b.currentPosition > 300 }) { ok = true; break } }
       assertTrue("does not play ${played!!.mediaMetadata.title}", ok)
 
+      // The car draws its progress bar from this.
+      assertTrue("no length: ${main { b.duration }}", main { b.duration } > 0)
+
       wait(main { b.search("rain", null) })
       val found = wait(main { b.getSearchResult("rain", 0, 50, null) }).value.orEmpty()
       assertTrue("search finds nothing", found.isNotEmpty())
