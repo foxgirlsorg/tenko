@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -117,18 +118,29 @@ fun Sheets() {
   Update.offer.collectAsState().value?.let { UpdateSheet(it) }
 }
 
-/** Says that a newer version is out and what it brings. It stays while that is downloaded, until Android asks to install it. */
+/** Says that a newer version is out, what it brings, and how far its download is. */
 @Composable
-private fun UpdateSheet(r: Release) = Sheet({ Update.told() }, "Tenko ${r.version} is out", scroll = false) { close ->
-  var asked by remember { mutableStateOf(false) }
-  LaunchedEffect(asked) { if (asked) { Update.state.first { it.step != UpdateStep.LOADING }; close {} } }
+private fun UpdateSheet(r: Release) = Sheet({ Update.close() }, "Tenko ${r.version} is out", scroll = false) { close ->
+  val state by Update.state.collectAsState()
+  val loading = state.step == UpdateStep.LOADING
+  val context = LocalContext.current
   Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
-    Text("You have ${BuildConfig.VERSION_NAME}.", color = c.soft)
+    val date = remember(r.date) { runCatching { java.time.LocalDate.parse(r.date).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH)) }.getOrNull() }
+    Text(listOfNotNull("You have ${BuildConfig.VERSION_NAME}", r.size.takeIf { it > 0 }?.let(::bytes), date).joinToString(" · "), style = T.small, color = c.soft)
+    if (r.notes.isNotEmpty()) Text("What's new", Modifier.padding(top = 6.dp), style = T.strong)
     for (note in r.notes) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("•", color = c.soft); Text(note) }
   }
-  Row(Modifier.padding(horizontal = 20.dp, vertical = 18.dp), Arrangement.spacedBy(12.dp)) {
-    Button("Later", Modifier.weight(1f), Tone.SECONDARY, enabled = !asked) { close {} }
-    Button("Update", Modifier.weight(1f), busy = asked) { Update.install(); asked = true }
+  Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
+    if (loading) {
+      Text("Downloading… ${(state.done * 100).toInt()} %", style = T.small, color = c.soft)
+      LinearProgressIndicator({ state.done }, Modifier.fillMaxWidth(), color = c.primary, trackColor = c.secondary)
+      Button("Cancel", Modifier.fillMaxWidth(), Tone.SECONDARY) { Update.cancel() }
+    } else {
+      if (state.failed) Text("The update could not be downloaded.", style = T.small, color = c.destructive)
+      Button(if (state.failed) "Try again" else "Download and install", Modifier.fillMaxWidth(), icon = I.download) { Update.install() }
+      Button("Later", Modifier.fillMaxWidth(), Tone.SECONDARY) { close {} }
+      if (r.page.isNotEmpty()) Button("Open on GitHub", Modifier.fillMaxWidth(), Tone.GHOST) { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(r.page))) } }
+    }
   }
 }
 

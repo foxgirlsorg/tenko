@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     Repo.opened(fresh)
-    if (fresh) Update.daily()
+    if (fresh) Update.atStart()
     fresh = false
     Playback.connect()
     Connect.visible = true
