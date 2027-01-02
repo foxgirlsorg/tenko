@@ -53,4 +53,11 @@ class FeaturesTest {
     assertNull(release("v1.0.0", "Tenko-1.0.0-arm64.apk"))
     assertNull(release("v1.1.0", "Tenko-1.1.0-x86_64.apk"))
   }
+
+  @Test fun aReleaseSaysWhatIsNew() {
+    val files = """"assets":[{"name":"Tenko-1.1.0-arm64.apk","browser_download_url":"https://example.org/a.apk"}]"""
+    fun notes(body: String) = releaseIn(answer("""{"tag_name":"v1.1.0",$files,"body":$body}"""), "1.0.0", "arm64-v8a")!!.notes
+    assertEquals(listOf("First", "Second"), notes(""""## What's new\r\n\r\n- First\r\n  With more\r\n  - and more\r\n- Second\r\n\r\n**All changes:** https://example.org""""))
+    assertTrue(notes("null").isEmpty())
+  }
 }

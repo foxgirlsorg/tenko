@@ -28,8 +28,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.foxgirls.tenko.BuildConfig
 import org.foxgirls.tenko.data.Repo
+import org.foxgirls.tenko.data.Release
 import org.foxgirls.tenko.data.Song
+import org.foxgirls.tenko.data.Update
+import org.foxgirls.tenko.data.UpdateStep
 import org.foxgirls.tenko.data.count
 import org.foxgirls.tenko.engine.Actions
 import org.foxgirls.tenko.engine.Playback
@@ -37,6 +41,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -109,6 +114,22 @@ fun Sheets() {
   if (Ui.speed) SpeedSheet()
   if (Ui.libraries) LibrariesSheet()
   if (Ui.devices) DevicesSheet()
+  Update.offer.collectAsState().value?.let { UpdateSheet(it) }
+}
+
+/** Says that a newer version is out and what it brings. It stays while that is downloaded, until Android asks to install it. */
+@Composable
+private fun UpdateSheet(r: Release) = Sheet({ Update.told() }, "Tenko ${r.version} is out", scroll = false) { close ->
+  var asked by remember { mutableStateOf(false) }
+  LaunchedEffect(asked) { if (asked) { Update.state.first { it.step != UpdateStep.LOADING }; close {} } }
+  Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
+    Text("You have ${BuildConfig.VERSION_NAME}.", color = c.soft)
+    for (note in r.notes) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("•", color = c.soft); Text(note) }
+  }
+  Row(Modifier.padding(horizontal = 20.dp, vertical = 18.dp), Arrangement.spacedBy(12.dp)) {
+    Button("Later", Modifier.weight(1f), Tone.SECONDARY, enabled = !asked) { close {} }
+    Button("Update", Modifier.weight(1f), busy = asked) { Update.install(); asked = true }
+  }
 }
 
 @Composable
