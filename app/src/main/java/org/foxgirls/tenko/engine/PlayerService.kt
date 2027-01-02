@@ -260,11 +260,13 @@ class PlayerService : MediaLibraryService() {
 
   fun seek(ms: Long) { endFade(); player.seekTo(ms); push() }
 
-  fun start(songs: List<Song>, index: Int, positionMs: Long, shuffle: Boolean, play: Boolean, radio: Boolean = false) {
+  /** [shuffle] mixes [songs]; [to] alone only sets the mode, for a list that already has its order. */
+  fun start(songs: List<Song>, index: Int, positionMs: Long, shuffle: Boolean, play: Boolean, radio: Boolean = false, to: Shuffle = if (shuffle) Shuffle.ON else Shuffle.OFF, repeat: Int? = null) {
     endFade()
     error = null
     failures = 0
-    Queue.set(player, songs, index, positionMs, shuffle, radio)
+    Queue.set(player, songs, index, positionMs, shuffle, radio, to)
+    if (repeat != null) player.repeatMode = repeat
     player.prepare()
     player.playWhenReady = play
     refresh()
@@ -305,8 +307,11 @@ class PlayerService : MediaLibraryService() {
     ))
   }
 
-  fun shuffle() {
-    Queue.setShuffle(player, when (Queue.mode) { Shuffle.OFF -> Shuffle.ON; Shuffle.ON -> Shuffle.SMART; Shuffle.SMART -> Shuffle.OFF })
+  fun shuffle() = set(when (Queue.mode) { Shuffle.OFF -> Shuffle.ON; Shuffle.ON -> Shuffle.SMART; Shuffle.SMART -> Shuffle.OFF })
+
+  fun set(to: Shuffle) {
+    if (to == Queue.mode) return
+    Queue.setShuffle(player, to)
     if (Queue.mode == Shuffle.SMART) Repo.say("Smart shuffle: similar songs join the queue")
     Similar.fill(player, told = true)
     saveSoon()

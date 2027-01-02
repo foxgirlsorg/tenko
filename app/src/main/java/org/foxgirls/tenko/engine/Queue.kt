@@ -72,10 +72,11 @@ object Queue {
     return m.buildUpon().setMediaMetadata(m.mediaMetadata.buildUpon().setExtras(e).build()).build()
   }
 
-  fun set(p: Player, list: List<Song>, index: Int, positionMs: Long, shuffle: Boolean, radio: Boolean) {
+  /** [to] is set before the player hears of the songs, since smart shuffle adds to them at once. */
+  fun set(p: Player, list: List<Song>, index: Int, positionMs: Long, shuffle: Boolean, radio: Boolean, to: Shuffle) {
     var items = list.mapIndexed { i, s -> item(s, i.toDouble()) }
     var start = index
-    mode = if (shuffle) Shuffle.ON else Shuffle.OFF
+    mode = to
     this.radio = radio
     asked.clear()
     if (shuffle) {

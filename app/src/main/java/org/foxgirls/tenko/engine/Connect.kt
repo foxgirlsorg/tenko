@@ -49,13 +49,18 @@ data class DeviceState(
   val index: Int = 0,
   /** A browser that waits for a click before it may make sound. */
   val blocked: Boolean = false,
+  /** Missing, like [repeat], when the device cannot be told to change it. "off", "all" or "one" for repeat. */
+  val shuffle: Boolean? = null,
+  val repeat: String? = null,
+  /** The device takes the "jump" command; others need a transfer instead. */
+  val jump: Boolean = false,
 )
 
 @Serializable data class Device(val id: String, val name: String = "", val kind: String = "", val state: DeviceState? = null, val age: Long = 0)
 @Serializable data class Listening(val code: String = "", val host: String = "", val isHost: Boolean = false, val guestControl: Boolean = false, val members: List<String> = emptyList(), val state: DeviceState? = null, val age: Long = 0)
 @Serializable data class Invite(val code: String, val host: String)
 @Serializable data class Snapshot(val devices: List<Device> = emptyList(), val session: Listening? = null, val invites: List<Invite> = emptyList())
-@Serializable data class Command(val action: String = "", val position: Double = 0.0, val volume: Double = 0.0, val index: Int = 0, val queue: List<String> = emptyList(), val playing: Boolean = false)
+@Serializable data class Command(val action: String = "", val position: Double = 0.0, val volume: Double = 0.0, val index: Int = 0, val queue: List<String> = emptyList(), val playing: Boolean = false, val songId: String = "", val shuffle: Boolean? = null, val repeat: String? = null)
 
 data class ConnectState(
   val snapshot: Snapshot = Snapshot(),
@@ -74,11 +79,35 @@ fun positionNow(s: DeviceState, age: Long, receivedAt: Long, now: Long): Double 
   return if (s.duration > 0) minOf(at, s.duration) else at
 }
 
+private fun windowStart(size: Int, at: Int) = (at - 50).coerceAtMost(size - QUEUE_LIMIT).coerceAtLeast(0)
+
 /** The queue to hand over, cut around the current song. */
 fun queueWindow(ids: List<String>, index: Int): Pair<List<String>, Int> {
   val at = index.coerceAtLeast(0)
-  val from = (at - 50).coerceAtMost(ids.size - QUEUE_LIMIT).coerceAtLeast(0)
+  val from = windowStart(ids.size, at)
   return ids.drop(from).take(QUEUE_LIMIT) to at - from
+}
+
+/**
+ * The place in the player's queue that another device means by [index] in the window that was reported to it. [ids]
+ * is the whole queue, with null where a radio station is, which is never reported. The queue may have changed since,
+ * so the song has to match; else it is the nearest place that has it, and null if none does.
+ */
+fun jumpTarget(ids: List<String?>, current: Int, index: Int, songId: String): Int? {
+  val songs = ids.indices.filter { ids[it] != null }
+  val wanted = windowStart(songs.size, songs.indexOf(current).coerceAtLeast(0)) + index
+  return songs.indices.filter { ids[songs[it]] == songId }.minByOrNull { abs(it - wanted) }?.let { songs[it] }
+}
+
+/** The protocol's name for Media3's repeat mode, and back; null for a name that is not known. */
+fun repeatName(mode: Int) = when (mode) { 1 -> "one"; 2 -> "all"; else -> "off" }
+fun repeatOf(name: String?): Int? = when (name) { "off" -> 0; "one" -> 1; "all" -> 2; else -> null }
+
+/** What shuffle becomes when another device [asked] for it on or off, or said nothing. The protocol does not know smart shuffle, so on keeps it. */
+fun shuffleMode(asked: Boolean?, own: Shuffle): Shuffle = when (asked) {
+  null -> own
+  false -> Shuffle.OFF
+  true -> if (own == Shuffle.OFF) Shuffle.ON else own
 }
 
 /** The other device to show controls for: the chosen one, else whichever plays. None while this one plays. */
@@ -182,13 +211,17 @@ object Connect {
       "prev" -> Playback.back(here = true)
       "seek" -> Playback.seek((c.position * 1000).toLong(), here = true)
       "volume" -> audio().let { it.setStreamVolume(AudioManager.STREAM_MUSIC, (c.volume * it.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt(), 0) }
-      "transfer" -> load(c.queue, c.index, c.position, c.playing)
+      "shuffle" -> c.shuffle?.let(Playback::setShuffle)
+      "repeat" -> repeatOf(c.repeat)?.let(Playback::setRepeat)
+      "jump" -> Playback.jumpHere(c.index, c.songId)
+      "transfer" -> load(c.queue, c.index, c.position, c.playing, c.shuffle, repeatOf(c.repeat))
     }
   }
 
   private fun audio() = Repo.context.getSystemService(AudioManager::class.java)
 
-  private fun load(queue: List<String>, index: Int, position: Double, play: Boolean) {
+  /** A null [shuffle] or [repeat] leaves this phone's setting as it is. The order of [queue] is kept either way. */
+  private fun load(queue: List<String>, index: Int, position: Double, play: Boolean, shuffle: Boolean?, repeat: Int?) {
     val id = queue.getOrNull(index) ?: return
     loading = id to SystemClock.elapsedRealtime() + 15_000
     Repo.scope.launch {
@@ -198,7 +231,7 @@ object Connect {
         if (at < 0) {
           loading = null
           Repo.say("This song is not available to you.")
-        } else Playback.resume(found, at, (position * 1000).toLong(), play)
+        } else Playback.resume(found, at, (position * 1000).toLong(), play, shuffle, repeat)
       }
     }
   }
@@ -217,8 +250,10 @@ object Connect {
     if (song == null) return DeviceState(volume = volume)
     val items = Playback.queue.value.filter { !it.song.isRadio }
     val (ids, index) = queueWindow(items.map { it.song.id }, items.indexOfFirst { it.key == p.key })
+    // Without a song there is nothing to steer, so shuffle, repeat and jump are only told along with one.
     return DeviceState(
       song.id, song.title, song.artist.orEmpty(), "mf-${song.id}", p.duration / 1000.0, p.now() / 1000.0, volume, p.playing, ids, index,
+      shuffle = p.shuffle != Shuffle.OFF, repeat = repeatName(p.repeat), jump = true,
     )
   }
 
@@ -310,14 +345,21 @@ object Connect {
     val device = remote() ?: return false
     val list = if (shuffle) songs.shuffled() else songs
     val (ids, at) = queueWindow(list.map { it.id }, if (shuffle) 0 else index)
-    if (songs.none { it.isRadio }) send(device.id, Command("transfer", index = at, queue = ids, playing = true))
+    // Shuffle is said either way, since starting something here also sets it. The list is already in its order.
+    if (songs.none { it.isRadio }) send(device.id, Command("transfer", index = at, queue = ids, playing = true, shuffle = shuffle))
     else Repo.say("A radio station can only be started on this phone.")
     return true
   }
 
   fun jumpThere(index: Int): Boolean {
     val a = awayOf(state.value, Playback.state.value) ?: return false
-    if (a.target != "session" && index in a.state.queue.indices) send(a.target, Command("transfer", index = index, queue = a.state.queue, playing = true))
+    val s = a.state
+    if (a.target != "session" && index in s.queue.indices) send(
+      a.target,
+      // A jump leaves the device's queue as it is; an older one has to be handed its queue again.
+      if (s.jump) Command("jump", index = index, songId = s.queue[index])
+      else Command("transfer", index = index, queue = s.queue, playing = true, shuffle = s.shuffle, repeat = s.repeat),
+    )
     return true
   }
 
@@ -341,6 +383,9 @@ object Connect {
           index = index, count = ids.size, key = "away-$index-${a.state.songId}", song = song, playing = a.state.playing, wanted = a.state.playing,
           buffering = false, position = (positionNow(a.state, a.age, s.receivedAt, SystemClock.elapsedRealtime()) * 1000).toLong(), at = SystemClock.elapsedRealtime(),
           duration = (a.state.duration * 1000).toLong(), speed = 1f, seekable = a.control, streamTitle = null, error = null, signal = null, away = a.name,
+          shuffle = if (a.state.shuffle == true) Shuffle.ON else Shuffle.OFF, repeat = repeatOf(a.state.repeat) ?: 0,
+          // Guests of a session may not change either.
+          canShuffle = a.target != "session" && a.state.shuffle != null, canRepeat = a.target != "session" && repeatOf(a.state.repeat) != null,
         ),
         items,
       )
@@ -364,8 +409,8 @@ object Connect {
       return
     }
     move = Move(source, target, from.queue[from.index], from.playing, SystemClock.elapsedRealtime() + 20_000)
-    if (target == deviceId) load(from.queue, from.index, from.position, from.playing)
-    else send(target, Command("transfer", position = from.position, index = from.index, queue = from.queue, playing = from.playing))
+    if (target == deviceId) load(from.queue, from.index, from.position, from.playing, from.shuffle, repeatOf(from.repeat))
+    else send(target, Command("transfer", position = from.position, index = from.index, queue = from.queue, playing = from.playing, shuffle = from.shuffle, repeat = from.repeat))
   }
 
   /** Once a second: report changes, finish a transfer and follow a session. */
@@ -380,7 +425,7 @@ object Connect {
       val here = current()
       val before = last
       val jumped = before != null && abs(here.position - positionNow(before, 0, sentAt, now)) > 2
-      if (before == null || jumped || before.songId != here.songId || before.playing != here.playing || before.volume != here.volume || before.queue != here.queue || here.playing && now - sentAt > 10_000) {
+      if (before == null || jumped || before.songId != here.songId || before.playing != here.playing || before.volume != here.volume || before.queue != here.queue || before.shuffle != here.shuffle || before.repeat != here.repeat || here.playing && now - sentAt > 10_000) {
         report(here)
         last = here
         sentAt = now
@@ -422,7 +467,8 @@ object Connect {
     val expected = positionNow(host, session.age, s.receivedAt, now)
     loading?.let { (id, until) -> if (p.song?.id != id && now < until) return }
     loading = null
-    if (p.song?.id != host.songId) return load(listOf(host.songId), 0, expected, host.playing)
+    // Following turns shuffle off, as any queue that is put here does, and leaves repeat alone.
+    if (p.song?.id != host.songId) return load(listOf(host.songId), 0, expected, host.playing, false, null)
     if (abs(p.now() / 1000.0 - expected) > 2) Playback.seek((expected * 1000).toLong(), here = true)
     if (p.wanted != host.playing) Playback.toggle(here = true)
   }

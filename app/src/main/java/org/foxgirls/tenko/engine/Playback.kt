@@ -50,6 +50,9 @@ data class PlayerState(
   val signal: Signal? = null,
   /** The other device that this is about, or the host of the session listened to; null for this phone. */
   val away: String? = null,
+  /** Whether shuffle and repeat can be changed, which not every other device allows. */
+  val canShuffle: Boolean = true,
+  val canRepeat: Boolean = true,
 ) {
   fun now(): Long = (position + if (playing) ((SystemClock.elapsedRealtime() - at) * speed).toLong() else 0).coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE)
 }
@@ -88,7 +91,9 @@ object Playback {
     val list = if (songs.size <= LIMIT) songs else if (shuffle) songs.shuffled().take(LIMIT) else songs.subList(from, from + LIMIT)
     with { it.start(list, if (shuffle) -1 else index - from, 0, shuffle, true, radio) }
   }
-  fun resume(songs: List<Song>, index: Int, position: Long, play: Boolean = false) = with { it.start(songs, index, position, false, play) }
+  /** Puts [songs] in the player in this order. A null [shuffle] or [repeat] keeps what is set; on is plain shuffle, or an old smart one would add to another device's queue. */
+  fun resume(songs: List<Song>, index: Int, position: Long, play: Boolean = false, shuffle: Boolean? = false, repeat: Int? = null) =
+    with { it.start(songs, index, position, false, play, to = if (shuffle == true) Shuffle.ON else shuffleMode(shuffle, Queue.mode), repeat = repeat) }
   fun add(songs: List<Song>, next: Boolean) = if (Connect.away()) Repo.say("The queue of another device cannot be changed from here.") else with { s ->
     val empty = s.player.mediaItemCount == 0
     Queue.add(s.player, allowed(songs, -1, Repo.blocked.value::song).first, next)
@@ -107,9 +112,18 @@ object Playback {
     if (from >= 0 && from != to && to < s.player.mediaItemCount) Queue.move(s.player, from, to)
   }
   fun clear() = with { it.clear() }
-  fun repeat() = with { it.player.repeatMode = when (it.player.repeatMode) { 0 -> 2; 2 -> 1; else -> 0 } }
-  /** Off, on, smart, and off again. */
-  fun shuffle() = with { it.shuffle() }
+  private fun nextRepeat(mode: Int) = when (mode) { 0 -> 2; 2 -> 1; else -> 0 }
+  /* These two are for the player on the screen. The notification and the widget go to the service, which is this phone. */
+  fun repeat() { if (!Connect.command { Command("repeat", repeat = repeatName(nextRepeat(it.repeat))) }) with { it.player.repeatMode = nextRepeat(it.player.repeatMode) } }
+  /** Off, on, smart, and off again. Another device only knows on and off. */
+  fun shuffle() { if (!Connect.command { Command("shuffle", shuffle = it.shuffle == Shuffle.OFF) }) with { it.shuffle() } }
+  /* What another device asks of this phone's own player. */
+  fun setShuffle(on: Boolean) = with { it.set(shuffleMode(on, Queue.mode)) }
+  fun setRepeat(mode: Int) = with { it.player.repeatMode = mode }
+  fun jumpHere(index: Int, songId: String) = with { s ->
+    val ids = Queue.items(s.player).map { m -> Queue.song(m)?.takeUnless { it.isRadio }?.id }
+    jumpTarget(ids, s.player.currentMediaItemIndex, index, songId)?.let(s::jump)
+  }
   fun sleep(minutes: Int, endOfTrack: Boolean = false) = with { it.sleep(minutes, endOfTrack) }
   fun setStarred(id: String, on: Boolean) { PlayerService.instance?.setStarred(id, on) }
   fun spectrum(count: Int): FloatArray? = PlayerService.instance?.takeIf { it.player.isPlaying && !it.casting }?.dsp?.spectrum(count)

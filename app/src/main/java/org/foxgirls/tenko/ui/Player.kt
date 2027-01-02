@@ -369,12 +369,12 @@ private fun BoxWithConstraintsScope.Full(p: PlayerState, song: Song, pane: Pane,
 
 private val CONTROLS = 292.dp
 
-/** [tight] is for a phone on its side, where the row is short. Another device cannot be told to shuffle or repeat. */
+/** [tight] is for a phone on its side, where the row is short. Shuffle and repeat are hidden where they cannot be changed: in another's session, and for a device that does not report them. */
 @Composable
 private fun Buttons(p: PlayerState, color: Color, tight: Boolean) {
   val side = if (tight) 40.dp else 46.dp
   val skip = if (tight) 52.dp else 60.dp
-  if (p.away == null) Box {
+  if (p.canShuffle) Box {
     val on = p.shuffle != Shuffle.OFF
     val smart = p.shuffle == Shuffle.SMART
     IconButton(I.shuffle, if (smart) "Shuffle: smart" else if (on) "Shuffle: on" else "Shuffle: off", box = side, color = if (on) color else c.soft, on = on) { Playback.shuffle() }
@@ -383,7 +383,7 @@ private fun Buttons(p: PlayerState, color: Color, tight: Boolean) {
   SolidButton(Solid.previous, "Previous", size = 28.dp, box = skip) { Playback.back() }
   PlayButton(p.wanted, p.buffering && p.wanted, 72.dp, true, color) { Playback.toggle() }
   SolidButton(Solid.next, "Next", size = 28.dp, box = skip, enabled = p.index < p.count - 1 || p.repeat == 2) { Playback.skip() }
-  if (p.away == null) IconButton(if (p.repeat == 1) I.repeatOne else I.repeat, when (p.repeat) { 0 -> "Repeat: off"; 1 -> "Repeat: this song"; else -> "Repeat: the queue" }, box = side, color = if (p.repeat > 0) color else c.soft, on = p.repeat > 0) { Playback.repeat() }
+  if (p.canRepeat) IconButton(if (p.repeat == 1) I.repeatOne else I.repeat, when (p.repeat) { 0 -> "Repeat: off"; 1 -> "Repeat: this song"; else -> "Repeat: the queue" }, box = side, color = if (p.repeat > 0) color else c.soft, on = p.repeat > 0) { Playback.repeat() }
 }
 
 /** Hides the system's bars; [status] alone keeps the gestures as they are. */
